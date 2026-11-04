@@ -95,11 +95,25 @@ function render(){
 }
 
 function renderHome(){
-  const active=state.pedidos.filter(p=>!["ENTREGADO"].includes(p.estado)).length;
+  const active=state.pedidos.filter(p=>String(p.estado||"PENDIENTE").toUpperCase()!=="ENTREGADO").length;
   const debt=state.pedidos.reduce((a,p)=>a+Math.max(0,orderTotal(p)-orderPaid(p)),0);
   const total=state.pedidos.reduce((a,p)=>a+orderTotal(p),0);
   const paid=state.pedidos.reduce((a,p)=>a+orderPaid(p),0);
-  const recent=state.pedidos.slice(0,6);
+  const priority=["PENDIENTE","PROCESO","LISTO"];
+  const dateValue=p=>{
+    const raw=p.fecha?.toDate?.() || p.fecha?.seconds && new Date(p.fecha.seconds*1000) || p.fecha;
+    const time=new Date(raw||0).getTime();
+    return Number.isFinite(time)?time:0;
+  };
+  const oldestFirst=(a,b)=>dateValue(a)-dateValue(b);
+  const grouped=priority.map(status=>({
+    status,
+    items:state.pedidos.filter(p=>String(p.estado||"PENDIENTE").toUpperCase()===status).sort(oldestFirst)
+  }));
+  const other=state.pedidos.filter(p=>!priority.includes(String(p.estado||"PENDIENTE").toUpperCase()) && String(p.estado||"").toUpperCase()!=="ENTREGADO").sort(oldestFirst);
+  if(other.length) grouped.push({status:"OTROS",items:other});
+  const unpaid=state.pedidos.filter(p=>orderTotal(p)-orderPaid(p)>0.009)
+    .sort((a,b)=>(orderTotal(b)-orderPaid(b))-(orderTotal(a)-orderPaid(a)));
   content.innerHTML=`
     <div class="grid-cards">
       <div class="metric emphasis"><div class="label">Pedidos activos</div><div class="value">${active}</div><div class="hint">Pendientes, en proceso o listos</div></div>
@@ -108,8 +122,12 @@ function renderHome(){
       <div class="metric"><div class="label">Ventas registradas</div><div class="value">${money(total)}</div><div class="hint">Total histórico</div></div>
     </div>
     <section class="section">
-      <div class="section-head"><div><h2>Pedidos recientes</h2><p>Entrá a cualquiera para ver el detalle.</p></div><div class="right"><button class="btn ghost small" id="homeSeeOrders">Ver todos</button></div></div>
-      ${ordersTable(recent)}
+      <div class="section-head"><div><h2>Pedidos por estado</h2><p>Primero los pendientes; dentro de cada estado, los más antiguos.</p></div><div class="right"><button class="btn ghost small" id="homeSeeOrders">Ver todos</button></div></div>
+      ${grouped.map(g=>`<div class="section-body" style="padding-top:14px;padding-bottom:8px"><strong>${g.status==="OTROS"?"Otros estados":statusText(g.status)} (${g.items.length})</strong></div>${g.items.length?ordersTable(g.items):'<div class="empty" style="padding:12px 20px">Sin pedidos en este estado.</div>'}`).join("")}
+    </section>
+    <section class="section">
+      <div class="section-head"><div><h2>Pedidos por cobrar</h2><p>${unpaid.length} pedido${unpaid.length===1?"":"s"} con saldo pendiente, incluso si ya fueron entregados.</p></div></div>
+      ${unpaid.length?ordersTable(unpaid):'<div class="empty"><strong>Todo al día</strong>No hay saldos pendientes.</div>'}
     </section>`;
   $("#homeSeeOrders")?.addEventListener("click",()=>setView("pedidos"));
   bindOrderRows();
