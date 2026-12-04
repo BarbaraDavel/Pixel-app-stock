@@ -249,7 +249,7 @@ function sendOrderWhatsApp(p){
   const pagoTexto=debt>0
     ? `💳 Pagado: ${money(paid)}\n⏳ Pendiente: ${money(debt)}`
     : `✅ Pedido pagado`;
-  const mensaje=`Hola ${nombre} 👋\n\nTe paso el detalle de tu pedido:\n\n${items}\n\n💰 Total: ${money(total)}\n${pagoTexto}\n📦 Estado: ${statusText(p.estado)}\n\n💳 Podés pagar en efectivo o por transferencia al alias:\n👉 barbi-mp (a nombre de Barbara Davel)\n📸 Enviame el comprobante cuando puedas\n\n✨ Instagram:\n👉 https://www.instagram.com/pixel.stickerss/\n\nGracias 🤍 Pixel`;
+  const mensaje=`Hola ${nombre} 👋\n\nTe paso el detalle de tu pedido:\n\n${items}\n\n💰 Total: ${money(total)}\n${pagoTexto}\n📦 Estado: ${statusText(p.estado)}\n\n💳 Podés pagar en efectivo o por transferencia al alias:\n👉 barbi-d (a nombre de Barbara Davel)\n📸 Enviame el comprobante cuando puedas\n\n✨ Instagram:\n👉 https://www.instagram.com/pixel.stickerss/\n\nGracias 🤍 Pixel`;
   const url=telefono
     ? `https://api.whatsapp.com/send?phone=${telefono}&text=${encodeURIComponent(mensaje)}`
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(mensaje)}`;
