@@ -38,6 +38,8 @@ if(localStorage.getItem(KEY)===null){
   const id=await demo.saveProduct("demo-1",null,{name:"Cuadernito A6",variant:"Zorrito",price:5000,planned:12,
     recipe:[{supplyId:"demo-papel",qty:13},{supplyId:"demo-carton",qty:.5}],labor:350,promoQty:2,promoPrice:8500});
   await demo.produce("demo-1",id,12,crypto.randomUUID());
+  const stickers=await demo.saveProduct("demo-1",null,{name:"Plancha de stickers",variant:"Bosque",price:2000,planned:0});
+  await demo.addStock("demo-1",stickers,8,400,crypto.randomUUID());
 }
 document.querySelector("#reset").onclick=()=>{
   if(confirm("¿Restablecer los datos ficticios?")){localStorage.removeItem(KEY);location.reload();}
