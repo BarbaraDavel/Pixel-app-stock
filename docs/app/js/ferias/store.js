@@ -46,5 +46,25 @@ export function fairStore(db){
       tx.set(batch,{productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>({supplyId:n.id,qty:n.required,unitCost:supplies.find(s=>s.id===n.id).unitCost})),createdAt:serverTimestamp()});
     });
   }
-  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce};
+  async function expense(id,p,operationId){
+    positive(p.amount,"Importe");if(!p.concept.trim()||!p.date)throw Error("Completá concepto y fecha");
+    const ref=child(id,"purchases",operationId);
+    await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(old.exists())return;
+      tx.set(ref,{kind:"general",concept:p.concept.trim(),category:p.category||"",amount:moneyRound(p.amount),date:p.date,supplier:p.supplier||"",method:p.method||"",notes:p.notes||"",createdAt:serverTimestamp()});
+    });
+  }
+  async function reverseBatch(id,key){
+    const ref=child(id,"batches",key);
+    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.voided)return;
+      if(batch.remaining!==batch.qty)throw Error("El lote tiene unidades utilizadas");
+      const productRef=child(id,"products",batch.productId),p=await tx.get(productRef);
+      if(!p.exists()||p.data().available<batch.qty||p.data().produced<batch.qty)throw Error("Stock insuficiente para revertir");
+      const refs=batch.needs.map(n=>child(id,"supplies",n.supplyId));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      if(snaps.some(s=>!s.exists()))throw Error("Falta un insumo histórico");
+      batch.needs.forEach((n,i)=>tx.update(refs[i],{available:snaps[i].data().available+n.qty}));
+      tx.update(productRef,{available:p.data().available-batch.qty,produced:p.data().produced-batch.qty});
+      tx.update(ref,{voided:true,remaining:0,voidedAt:serverTimestamp()});
+    });
+  }
+  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch};
 }
