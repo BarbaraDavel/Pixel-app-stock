@@ -1,5 +1,5 @@
 import {fairStore} from "./store.js";
-import {a6Template,recipeCost,productionPlan,summarize} from "./domain.mjs";
+import {a6Template,recipeCost,productionPlan,summarize,materialForecast} from "./domain.mjs";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money=v=>Number(v||0).toLocaleString("es-AR",{style:"currency",currency:"ARS"});
 const today=()=>new Date().toLocaleDateString("en-CA");
@@ -22,7 +22,7 @@ export async function renderFerias({root,db}){
    const [supplies,products,purchases,batches]=await Promise.all(["supplies","products","purchases","batches"].map(k=>store.list(f.id,k)));
    if(!alive())return;
    const summary=summarize({products,purchases});
-   const tabs=["Resumen","Insumos","Productos","Producción","Stock","Compras"];
+   const tabs=["Resumen","Insumos","Productos","Producción","Stock","Compras","Planificación"];
    let body='<h2>'+esc(f.name)+'</h2>'+button("Volver a ferias","back")+'<p>'+esc(f.start)+' — '+esc(f.end)+' · '+esc(f.status)+'</p><nav class="fair-tabs">'+tabs.map(t=>'<button type="button" class="btn '+(t===tab?"primary":"ghost")+'" data-tab="'+t+'">'+t+'</button>').join("")+'</nav>';
    const options=products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
    if(tab==="Resumen")body+=form("editFair",field("name","Nombre","text",f.name)+field("start","Inicio","date",f.start)+field("end","Fin","date",f.end)+field("location","Ubicación","text",f.location,false)+field("notes","Observaciones","text",f.notes,false)+'<label>Estado<select name="status">'+[["preparation","En preparación"],["active","Activa"],["finished","Finalizada"]].map(([v,l])=>'<option value="'+v+'" '+(f.status===v?"selected":"")+">'+l+"</option>").join("")+"</select></label>")+'<div class="grid-cards">'+[["Inversión",money(summary.investment)],["Gastos",money(summary.expenses)],["Planificadas",summary.planned],["Fabricadas",summary.produced],["Disponibles",summary.available]].map(([k,v])=>'<div class="metric"><div class="label">'+k+'</div><div class="value">'+v+'</div></div>').join("")+'</div>';
@@ -36,6 +36,7 @@ export async function renderFerias({root,db}){
    if(tab==="Stock")body+=products.map(p=>'<p>'+esc(p.name)+' · '+p.available+' disponibles</p>').join("");
    if(tab==="Compras")body+=purchases.map(p=>'<p>'+esc(p.date)+' · '+esc(p.concept)+' · '+money(p.amount)+'</p>').join("")+form("expense",field("concept","Concepto")+field("category","Categoría")+field("amount","Importe","number")+field("date","Fecha","date",today())+field("supplier","Proveedor","text","",false)+field("method","Medio de pago","text","",false)+field("notes","Observaciones","text","",false));
    if(tab==="Producción")body+="<h3>Historial de lotes</h3>"+batches.map(b=>'<p>'+esc(products.find(p=>p.id===b.productId)?.name||b.productId)+' · '+b.qty+' unidades · '+money(b.unitCost)+'/unidad '+(b.voided?"Anulado":b.kind==="resale"?"Compra de reventa":'<button type="button" class="btn ghost" data-reverse="'+esc(b.id)+'">Revertir lote</button>')+"</p>").join("");
+   if(tab==="Planificación"){const forecast=materialForecast(products,supplies);body+="<h3>Materiales para completar objetivos</h3>"+forecast.materials.map(m=>'<p><strong>'+esc(m.name)+'</strong> · Necesario: '+m.required+' '+esc(m.unit)+' · Disponible: '+m.available+' · Faltante: '+m.missing+' · Costo estimado: '+money(m.estimatedCost)+'</p>').join("")+'<p>Total estimado faltante: '+money(forecast.materials.reduce((a,m)=>a+m.estimatedCost,0))+'</p>'+forecast.pending.map(p=>'<p>'+esc(p.name)+' · '+p.qty+' pendientes de receta confirmada o compra</p>').join("");}
    shell(body);
   }catch(e){fail(e);}
  }
