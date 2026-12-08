@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {a6Template,recipeCost,productionPlan,summarize} from "../docs/app/js/ferias/domain.mjs";
+import {a6Template,recipeCost,productionPlan,summarize,saleQuote,materialForecast} from "../docs/app/js/ferias/domain.mjs";
 test("plantilla provisional sin stock inventado",()=>{assert.equal(a6Template.estimatedMaterials.reduce((a,x)=>a+Math.round(x.cost*100),0),58880);assert.equal(a6Template.available,0);assert.equal(a6Template.provisional,true);assert.equal(a6Template.promoPrice,8500)});
 test("receta fraccionaria y faltantes acumulados",()=>{const p={recipe:[{supplyId:"a",qty:.5},{supplyId:"a",qty:.25}],extraCost:10};const s=[{id:"a",unitCost:100,available:1}];assert.equal(recipeCost(p,s),85);assert.deepEqual(productionPlan(p,s,2),[{id:"a",required:1.5,available:1,missing:.5}]);assert.throws(()=>productionPlan(p,s,1.5));});
 test("inversión y gastos sin duplicación",()=>{assert.deepEqual(summarize({purchases:[{kind:"supply",amount:100},{kind:"general",amount:20}],sales:[{total:50},{total:100,voided:true}]}),{investment:100,expenses:20,revenue:50,unrecovered:70,planned:0,produced:0,available:0});});
+
+test("promoción A6 y unidades restantes",()=>{const p={...a6Template,id:"a",available:5};assert.equal(saleQuote([{productId:"a",qty:3}],[p]).total,13500);assert.equal(saleQuote([{productId:"a",qty:2}],[p],500).total,8000);});
+test("venta rechaza stock insuficiente y cantidades inválidas",()=>{const p={...a6Template,id:"a",available:2};for(const qty of [3,-1,1.5,NaN])assert.throws(()=>saleQuote([{productId:"a",qty}],[p]));assert.throws(()=>saleQuote([{productId:"a",qty:1}],[{...p,available:NaN}]));});
+test("planificación acumula materiales compartidos",()=>{const p={name:"A",planned:3,produced:1,recipe:[{supplyId:"s",qty:0.5}]};const f=materialForecast([p,p],[{id:"s",name:"Papel",unit:"hoja",available:1,unitCost:100}]);assert.equal(f.materials[0].missing,1);assert.equal(f.materials[0].estimatedCost,100);});
