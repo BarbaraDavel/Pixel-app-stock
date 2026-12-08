@@ -19,10 +19,10 @@ export async function renderFerias({root,db}){
    const fairs=await store.listFairs();if(!alive())return;
    const f=fairs.find(x=>x.id===selected);
    if(!f){selected=null;shell('<h2>Ferias</h2><p>Inventario y caja independientes de Pixel.</p>'+fairs.map(x=>'<p><button class="btn ghost" data-fair="'+esc(x.id)+'">'+esc(x.name)+' · '+esc(x.start)+'</button></p>').join("")+form("fair",field("name","Nombre")+field("start","Inicio","date")+field("end","Fin","date")+field("location","Ubicación","text","",false)+field("notes","Observaciones","text","",false)));return;}
-   const [supplies,products,purchases,batches,sales]=await Promise.all(["supplies","products","purchases","batches","sales"].map(k=>store.list(f.id,k)));
+   const [supplies,products,purchases,batches,sales,requests]=await Promise.all(["supplies","products","purchases","batches","sales","requests"].map(k=>store.list(f.id,k)));
    if(!alive())return;
    const summary=summarize({products,purchases,sales});
-   const tabs=["Resumen","Insumos","Productos","Producción","Stock","Compras","Planificación","Venta rápida","Caja"];
+   const tabs=["Resumen","Insumos","Productos","Producción","Stock","Compras","Planificación","Venta rápida","Caja","Solicitudes"];
    let body='<h2>'+esc(f.name)+'</h2>'+button("Volver a ferias","back")+'<p>'+esc(f.start)+' — '+esc(f.end)+' · '+esc(f.status)+'</p><nav class="fair-tabs">'+tabs.map(t=>'<button type="button" class="btn '+(t===tab?"primary":"ghost")+'" data-tab="'+t+'">'+t+'</button>').join("")+'</nav>';
    const options=products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join("");
    if(tab==="Resumen")body+=form("editFair",field("name","Nombre","text",f.name)+field("start","Inicio","date",f.start)+field("end","Fin","date",f.end)+field("location","Ubicación","text",f.location,false)+field("notes","Observaciones","text",f.notes,false)+'<label>Estado<select name="status">'+[["preparation","En preparación"],["active","Activa"],["finished","Finalizada"]].map(([v,l])=>'<option value="'+v+'" '+(f.status===v?"selected":"")+">'+l+"</option>").join("")+"</select></label>")+'<div class="grid-cards">'+[["Inversión",money(summary.investment)],["Gastos",money(summary.expenses)],["Planificadas",summary.planned],["Fabricadas",summary.produced],["Disponibles",summary.available]].map(([k,v])=>'<div class="metric"><div class="label">'+k+'</div><div class="value">'+v+'</div></div>').join("")+'</div>';
@@ -43,6 +43,7 @@ export async function renderFerias({root,db}){
     body+="<h3>Historial</h3>"+sales.map(s=>'<p>'+money(s.total)+' · '+esc(s.items.map(i=>i.name+" × "+i.qty).join(", "))+' · '+(s.voided?"Anulada":'<button type="button" class="btn ghost" data-void-sale="'+esc(s.id)+'">Anular venta</button>')+'</p>').join("");
    }
    if(tab==="Caja"){const valid=sales.filter(s=>!s.voided);const total=valid.reduce((a,s)=>a+s.total,0);const cost=valid.reduce((a,s)=>a+s.cost,0);body+="<h3>Caja de la feria</h3>"+[["Ventas",total],["Costo histórico vendido",cost],["Margen bruto",total-cost],["Compras",summary.investment],["Gastos",summary.expenses],["Flujo neto",total-summary.investment-summary.expenses],["Pendiente de recuperar",summary.unrecovered],...["cash","transfer","other"].map((m,i)=>[["Efectivo","Transferencia","Otros"][i],valid.flatMap(s=>s.payments).filter(p=>p.method===m).reduce((a,p)=>a+p.amount,0)])].map(([k,v])=>'<p>'+k+': <strong>'+money(v)+'</strong></p>').join("");}
+   if(tab==="Solicitudes"){const reasons={soldout:"Agotado",notbrought:"No lo traje",custom:"Personalizado"};const states={pending:"Pendiente",planned:"Planificado",produced:"Producido",discarded:"Descartado"};body+='<h3>¿Qué te pidieron?</h3>'+form("request",field("name","Producto o temática")+'<label>Motivo<select name="reason">'+Object.entries(reasons).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</select></label>'+field("notes","Notas","text","",false)+field("budget","Precio que pagaría","text","",false)+field("contact","Contacto opcional","text","",false))+requests.sort((a,b)=>b.count-a.count).map(r=>'<details><summary>'+esc(r.name)+' · '+r.count+' consultas · '+esc(states[r.status])+'</summary><p>'+esc(reasons[r.reason])+' · '+esc(r.notes)+'</p><p>'+esc(r.budget)+' '+esc(r.contact)+'</p><button type="button" class="btn ghost" data-request="'+esc(r.id)+'" data-request-action="increment">+1 consulta</button>'+form("requestStatus",hidden("key",r.id)+'<label>Estado<select name="status">'+Object.entries(states).map(([k,v])=>'<option value="'+k+'" '+(k===r.status?"selected":"")+'>'+v+'</option>').join("")+'</select></label>')+'</details>').join("");}
    shell(body);
   }catch(e){fail(e);}
  }
@@ -50,6 +51,7 @@ export async function renderFerias({root,db}){
   const b=e.target.closest("button");if(!b||busy)return;
   if(b.dataset.fair){selected=b.dataset.fair;tab="Resumen";return draw();}
   if(b.dataset.tab){tab=b.dataset.tab;return draw();}
+  if(b.dataset.request){busy=true;try{await store.updateRequest(selected,b.dataset.request,b.dataset.requestAction);await draw();}catch(e){fail(e);}finally{busy=false;}return;}
   if(b.dataset.voidSale){if(!confirm("¿Anular venta y devolver stock?"))return;busy=true;try{await store.voidSale(selected,b.dataset.voidSale);await draw();}catch(e){fail(e);}finally{busy=false;}return;}
   if(b.dataset.reverse){if(!confirm("¿Revertir el lote y devolver sus materiales al stock de esta feria?"))return;busy=true;b.disabled=true;try{await store.reverseBatch(selected,b.dataset.reverse);await draw();}catch(e){fail(e);}finally{busy=false;b.disabled=false;}return;}
   if(b.dataset.action==="back"){selected=null;return draw();}
@@ -62,6 +64,8 @@ export async function renderFerias({root,db}){
   const d=Object.fromEntries(new FormData(f));const num=k=>Number(d[k]);const op=crypto.randomUUID();
   try{
    if(f.dataset.form==="sale"){const q=quoteForm(f);const cash=num("cash");if(d.method==="mixed"&&(cash<0||cash>q.total))throw Error("Importe combinado inválido");const payments=d.method==="mixed"?[{method:"cash",amount:cash},{method:"transfer",amount:Math.round((q.total-cash)*100)/100}]:[{method:d.method,amount:q.total}];const due=payments.filter(p=>p.method==="cash").reduce((a,p)=>a+p.amount,0);if(num("received")>0&&num("received")<due)throw Error("Efectivo recibido insuficiente");const signature=JSON.stringify([selected,q.items,q.discount,payments]);if(saleOperation&&saleOperation.signature!==signature)throw Error("Hay una venta sin confirmar. Reintentá con los mismos datos.");saleOperation??={signature,id:op};await store.sell(selected,q.items,q.discount,payments,saleOperation.id);saleOperation=null;}
+   if(f.dataset.form==="request")await store.saveRequest(selected,op,d);
+   if(f.dataset.form==="requestStatus")await store.updateRequest(selected,d.key,d.status);
    if(f.dataset.form==="fair")selected=await store.saveFair(null,{...d,status:"preparation"});
    if(f.dataset.form==="editFair")await store.saveFair(selected,d);
    if(f.dataset.form==="expense")await store.expense(selected,{...d,amount:num("amount")},op);
