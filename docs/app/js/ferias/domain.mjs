@@ -34,7 +34,7 @@ export function materialForecast(products,supplies){
  for(const p of products){
   const qty=Math.max(0,(p.planned||0)-(p.produced||0)-(p.purchased||0));
   if(!qty)continue;
-  if(p.provisional||!p.recipe?.length){pending.push({name:p.name,qty});continue;}
+  if(p.provisional||!p.recipe?.length||p.recipe.some(r=>!Number.isFinite(supplies.find(s=>s.id===r.supplyId)?.unitCost))){pending.push({name:p.name,qty});continue;}
   for(const n of productionPlan(p,supplies,qty))totals.set(n.id,(totals.get(n.id)||0)+n.required);
  }
  return {pending,materials:[...totals].map(([id,required])=>{const s=supplies.find(x=>x.id===id);const missing=Math.max(0,required-s.available);return {id,name:s.name,unit:s.unit,required,available:s.available,missing,estimatedCost:moneyRound(missing*s.unitCost)};})};

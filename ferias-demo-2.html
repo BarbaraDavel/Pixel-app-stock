@@ -141,7 +141,7 @@ function materialForecast(products,supplies){
  for(const p of products){
   const qty=Math.max(0,(p.planned||0)-(p.produced||0)-(p.purchased||0));
   if(!qty)continue;
-  if(p.provisional||!p.recipe?.length){pending.push({name:p.name,qty});continue;}
+  if(p.provisional||!p.recipe?.length||p.recipe.some(r=>!Number.isFinite(supplies.find(s=>s.id===r.supplyId)?.unitCost))){pending.push({name:p.name,qty});continue;}
   for(const n of productionPlan(p,supplies,qty))totals.set(n.id,(totals.get(n.id)||0)+n.required);
  }
  return {pending,materials:[...totals].map(([id,required])=>{const s=supplies.find(x=>x.id===id);const missing=Math.max(0,required-s.available);return {id,name:s.name,unit:s.unit,required,available:s.available,missing,estimatedCost:moneyRound(missing*s.unitCost)};})};
@@ -263,9 +263,12 @@ function fairStore(db){
       });
       positive(qty,"Cantidad");if(!Number.isInteger(qty))throw Error("Cantidad entera requerida");const needs=product.recipe.map(x=>({id:x.supplyId,required:x.qty*qty}));
       const unitCost=recipeCost(product,supplies);
-      
+
       tx.update(ref,{produced:product.produced+qty,available:product.available+qty});
-      tx.set(batch,{kind:"shared-production",fairId:id,productName:product.name,variant:product.variant||"",productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>({supplyId:n.id,qty:n.required,unitCost:supplies.find(s=>s.id===n.id).unitCost})),createdAt:serverTimestamp()});
+      tx.set(batch,{kind:"shared-production",fairId:id,productName:product.name,variant:product.variant||"",productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>{
+        const supply=supplies.find(s=>s.id===n.id);
+        return {supplyId:n.id,name:supply.name,unit:supply.unit,qty:n.required,unitCost:supply.unitCost};
+      }),extraCost:product.extraCost||0,labor:product.labor||0,createdAt:serverTimestamp()});
     });
   }
   async function expense(id,p,operationId){
@@ -277,10 +280,18 @@ function fairStore(db){
   }
   async function reverseBatch(id,key){
     const ref=child(id,"batches",key);
-    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.fairId&&batch.fairId!==id)throw Error("Lote de otra feria");if(batch.voided)return;if(!["shared-production","production","initial"].includes(batch.kind))throw Error("Las compras requieren una reversión de compra");
+    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.fairId&&batch.fairId!==id)throw Error("Lote de otra feria");if(batch.voided)return;if(batch.kind&&!["shared-production","production","initial"].includes(batch.kind))throw Error("Las compras requieren una reversión de compra");
       if(batch.remaining!==batch.qty)throw Error("El lote tiene unidades utilizadas");
       const productRef=child(id,"products",batch.productId),p=await tx.get(productRef);
       if(!p.exists()||p.data().available<batch.qty||(batch.kind!=="initial"&&p.data().produced<batch.qty))throw Error("Stock insuficiente para revertir");
+      const legacyNeeds=new Map();
+      if(batch.kind==="production"||!batch.kind){
+        for(const item of batch.needs??[])legacyNeeds.set(item.supplyId,(legacyNeeds.get(item.supplyId)||0)+item.qty);
+      }
+      const historicalRefs=[...legacyNeeds.keys()].map(key=>doc(db,"ferias",id,"supplies",key));
+      const historical=await Promise.all(historicalRefs.map(ref=>tx.get(ref)));
+      if(historical.some(s=>!s.exists()))throw Error("Falta un insumo histórico de esta feria");
+      historical.forEach((s,i)=>tx.update(historicalRefs[i],{available:s.data().available+legacyNeeds.get(s.id)}));
       tx.update(productRef,{available:p.data().available-batch.qty,
         produced:Math.max(0,p.data().produced-(batch.kind==="initial"&&batch.fairId?0:batch.qty))});
       tx.update(ref,{voided:true,remaining:0,voidedAt:serverTimestamp()});
