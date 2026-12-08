@@ -70,6 +70,7 @@ function setView(view){
   state.view=view;
   $$(".nav-link").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
   const meta={
+    ferias:["Ferias","Preparación y gestión independiente de eventos."],
     inicio:["Inicio","Lo importante de Pixel, sin vueltas."],
     pedidos:["Pedidos","Vendé, cobrá y seguí cada trabajo desde un solo lugar."],
     clientes:["Clientes","Historial y datos útiles, sin convertir esto en un CRM."],
@@ -80,10 +81,15 @@ function setView(view){
     biblioteca:["Biblioteca","Encontrá instructivos, moldes, diseños y recursos sin revolver todo Drive."]
   }[view];
   $("#pageTitle").textContent=meta[0]; $("#pageSubtitle").textContent=meta[1];
+  $("#globalNewOrderBtn").hidden=view==="ferias";
   render();
 }
 
 function render(){
+  if(state.view==="ferias"){
+    content.textContent="Cargando Ferias…";
+    return import("./ferias/view.js").then(m=>{if(state.view==="ferias")return m.renderFerias({root:content,db});}).catch(()=>{if(state.view==="ferias")content.textContent="No se pudo cargar Ferias.";});
+  }
   if(state.view==="mailclub") return renderMailClub();
   if(state.view==="inicio") return renderHome();
   if(state.view==="pedidos") return renderOrders();
