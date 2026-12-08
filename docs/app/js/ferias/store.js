@@ -31,6 +31,7 @@ export function fairStore(db){
     const ref=key?child(id,"supplies",key):doc(collection(db,"ferias",id,"supplies"));
     const purchase=child(id,"purchases",operationId);
     await runTransaction(db,async tx=>{await writable(tx,id);const [old,prior]=await Promise.all([tx.get(ref),tx.get(purchase)]);if(prior.exists())return;if(key&&!old.exists())throw Error("Insumo inexistente");
+      if(!p.unit?.trim()||!p.date)throw Error("Completá unidad y fecha");if(old.exists()&&old.data().unit!==p.unit)throw Error("No se puede cambiar la unidad de un insumo existente");
       const units=p.unitsPerPackage*p.packages,amount=moneyRound(p.packagePrice*p.packages);
       tx.set(ref,{name:p.name,description:p.description||"",category:p.category||"",supplier:p.supplier||"",date:p.date,unit:p.unit,packagePrice:p.packagePrice,unitsPerPackage:p.unitsPerPackage,unitCost:p.packagePrice/p.unitsPerPackage,available:(old.data()?.available||0)+units,notes:p.notes||""},{merge:true});
       tx.set(purchase,{kind:"supply",supplyId:ref.id,concept:p.name,qty:units,amount,date:p.date,supplier:p.supplier||"",method:p.method||"",notes:p.notes||"",createdAt:serverTimestamp()});
@@ -39,7 +40,7 @@ export function fairStore(db){
   async function produce(id,key,qty,operationId){
     const ref=child(id,"products",key),batch=child(id,"batches",operationId);
     await runTransaction(db,async tx=>{await writable(tx,id);const [p,b]=await Promise.all([tx.get(ref),tx.get(batch)]);if(b.exists())return;if(!p.exists())throw Error("Producto inexistente");
-      const product=p.data();if(product.provisional)throw Error("Confirmá receta y costos antes de producir");
+      const product=p.data();if(product.provisional||!product.recipe?.length)throw Error("Confirmá una receta real y sus costos antes de producir");
       const ids=[...new Set((product.recipe||[]).map(x=>x.supplyId))];
       const refs=ids.map(k=>child(id,"supplies",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
       const supplies=snaps.map((s,i)=>{if(!s.exists())throw Error("Insumo inexistente");return {...s.data(),id:ids[i]}});
@@ -146,7 +147,7 @@ export function fairStore(db){
       const [origin,destination,p,prior,t,inc]=await Promise.all([tx.get(root(from)),tx.get(root(to)),tx.get(source),tx.get(record),tx.get(target),tx.get(incoming)]);
       if(prior.exists())return;
       if(!origin.exists()||!destination.exists()||destination.data().status==="finished"||!p.exists()||t.exists()||inc.exists())throw Error("Destino u origen inválido");
-      const product=p.data();if(product.available<qty)throw Error("Stock insuficiente");
+      const product=p.data();if(!Number.isFinite(product.available)||product.available<qty)throw Error("Stock insuficiente");
       const refs=candidates.map(b=>child(from,"batches",b.id)),snaps=await Promise.all(refs.map(r=>tx.get(r)));
       let remaining=qty;const allocations=[];
       for(let i=0;i<snaps.length&&remaining>0;i++){const b=snaps[i].data();if(!b||b.voided||b.remaining<=0||b.productId!==key)continue;const n=Math.min(remaining,b.remaining);allocations.push({i,qty:n,unitCost:b.unitCost});remaining-=n;}
