@@ -124,5 +124,19 @@ export function fairStore(db){
       tx.update(ref,{voided:true,voidedAt:serverTimestamp()});
     });
   }
-  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale};
+  async function saveRequest(id,key,p){
+    if(!p.name?.trim())throw Error("Ingresá producto o temática");
+    const ref=child(id,"requests",key);
+    await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(old.exists())return;
+      tx.set(ref,{name:p.name.trim(),reason:["soldout","notbrought","custom"].includes(p.reason)?p.reason:"custom",notes:p.notes||"",contact:p.contact||"",budget:p.budget||"",count:1,status:"pending",createdAt:serverTimestamp()});
+    });
+  }
+  async function updateRequest(id,key,action){
+    const ref=child(id,"requests",key);
+    await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(!old.exists())throw Error("Solicitud inexistente");
+      if(action==="increment")tx.update(ref,{count:old.data().count+1,updatedAt:serverTimestamp()});
+      else {if(!["pending","planned","produced","discarded"].includes(action))throw Error("Estado inválido");tx.update(ref,{status:action,updatedAt:serverTimestamp()});}
+    });
+  }
+  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale,saveRequest,updateRequest};
 }
