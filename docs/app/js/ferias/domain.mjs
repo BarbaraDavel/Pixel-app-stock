@@ -18,7 +18,7 @@ export function productionPlan(product,supplies,qty){
   if(!needs.size)throw Error("Definí una receta primero");
   return [...needs].map(([id,required])=>{
     const s=supplies.find(x=>x.id===id);if(!s)throw Error("Insumo inexistente");
-    return {id,required,available:s.available,missing:Math.max(0,required-s.available)};
+    return {id,required,available:positive(s.available,"Stock",true),missing:Math.max(0,required-s.available)};
   });
 }
 export const a6Template={name:"Cuadernito A6 de 50 hojas blancas",category:"Cuadernos",size:"A6",description:"Obra 90 g; tapa cartón gris forrada; contratapa gris; espiral transparente 7 mm",price:5000,promoQty:2,promoPrice:8500,estimatedCost:800,provisional:true,estimatedMaterials:[{name:"Cartón gris",qty:1,cost:95},{name:"Fotográfico adhesivo exterior A4",qty:0.5,cost:81.90},{name:"Fotográfico adhesivo interior A4",qty:0.25,cost:40.95},{name:"Papel obra A4 90 g",qty:12.5,cost:325},{name:"Espiral 7 mm",qty:0.5,cost:45.95}],recipe:[],planned:0,produced:0,available:0};
@@ -43,6 +43,6 @@ export function saleQuote(lines,products,discount=0){
  positive(discount,"Descuento",true);const grouped=new Map();
  for(const l of lines){positive(l.qty,"Cantidad");if(!Number.isInteger(l.qty))throw Error("Cantidad entera requerida");grouped.set(l.productId,(grouped.get(l.productId)||0)+l.qty);}
  if(!grouped.size)throw Error("Carrito vacío");
- const items=[...grouped].map(([productId,qty])=>{const p=products.find(x=>x.id===productId);if(!p||p.available<qty)throw Error("Stock insuficiente");positive(p.price,"Precio",true);const promo=p.promoQty>=2&&p.promoPrice>0&&p.promoPrice<=p.price*p.promoQty;const packs=promo?Math.floor(qty/p.promoQty):0;return {productId,name:p.name,qty,price:p.price,packs,total:moneyRound(packs*(p.promoPrice||0)+(qty-packs*(p.promoQty||0))*p.price)};});
+ const items=[...grouped].map(([productId,qty])=>{const p=products.find(x=>x.id===productId);if(!p||!Number.isFinite(p.available)||p.available<qty)throw Error("Stock insuficiente");positive(p.price,"Precio",true);const promo=p.promoQty>=2&&p.promoPrice>0&&p.promoPrice<=p.price*p.promoQty;const packs=promo?Math.floor(qty/p.promoQty):0;return {productId,name:p.name,variant:p.variant||"",qty,price:p.price,packs,total:moneyRound(packs*(p.promoPrice||0)+(qty-packs*(p.promoQty||0))*p.price)};});
  const subtotal=moneyRound(items.reduce((a,x)=>a+x.total,0));if(discount>subtotal)throw Error("Descuento superior al total");return {items,subtotal,discount,total:moneyRound(subtotal-discount)};
 }
