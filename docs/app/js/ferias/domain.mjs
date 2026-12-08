@@ -28,3 +28,21 @@ export function summarize({purchases=[],products=[],sales=[]}){
   const revenue=sales.filter(x=>!x.voided).reduce((a,x)=>a+x.total,0);
   return {investment,expenses,revenue,unrecovered:Math.max(0,investment+expenses-revenue),planned:products.reduce((a,x)=>a+x.planned,0),produced:products.reduce((a,x)=>a+x.produced,0),available:products.reduce((a,x)=>a+x.available,0)};
 }
+
+export function materialForecast(products,supplies){
+ const totals=new Map(),pending=[];
+ for(const p of products){
+  const qty=Math.max(0,(p.planned||0)-(p.produced||0)-(p.purchased||0));
+  if(!qty)continue;
+  if(p.provisional||!p.recipe?.length){pending.push({name:p.name,qty});continue;}
+  for(const n of productionPlan(p,supplies,qty))totals.set(n.id,(totals.get(n.id)||0)+n.required);
+ }
+ return {pending,materials:[...totals].map(([id,required])=>{const s=supplies.find(x=>x.id===id);const missing=Math.max(0,required-s.available);return {id,name:s.name,unit:s.unit,required,available:s.available,missing,estimatedCost:moneyRound(missing*s.unitCost)};})};
+}
+export function saleQuote(lines,products,discount=0){
+ positive(discount,"Descuento",true);const grouped=new Map();
+ for(const l of lines){positive(l.qty,"Cantidad");if(!Number.isInteger(l.qty))throw Error("Cantidad entera requerida");grouped.set(l.productId,(grouped.get(l.productId)||0)+l.qty);}
+ if(!grouped.size)throw Error("Carrito vacío");
+ const items=[...grouped].map(([productId,qty])=>{const p=products.find(x=>x.id===productId);if(!p||p.available<qty)throw Error("Stock insuficiente");positive(p.price,"Precio",true);const promo=p.promoQty>=2&&p.promoPrice>0&&p.promoPrice<=p.price*p.promoQty;const packs=promo?Math.floor(qty/p.promoQty):0;return {productId,name:p.name,qty,price:p.price,packs,total:moneyRound(packs*(p.promoPrice||0)+(qty-packs*(p.promoQty||0))*p.price)};});
+ const subtotal=moneyRound(items.reduce((a,x)=>a+x.total,0));if(discount>subtotal)throw Error("Descuento superior al total");return {items,subtotal,discount,total:moneyRound(subtotal-discount)};
+}
