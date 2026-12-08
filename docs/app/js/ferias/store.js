@@ -4,7 +4,7 @@ const kinds=new Set(["supplies","products","purchases","batches","sales","reques
 export function fairStore(db){
   const root=id=>doc(db,"ferias",id);
   const child=(id,kind,key)=>{if(!kinds.has(kind))throw Error("Colección inválida");return doc(db,"ferias",id,kind,key)};
-  const list=async(id,kind)=>{if(kind==="supplies")return (await getDocsFromServer(collection(db,"insumos"))).docs.map(d=>{const x=d.data();return {...x,id:d.id,name:x.name??x.nombre??d.id,unit:x.unit??x.unidad??"",unitCost:Number(x.unitCost??x.costoUnitario??NaN),available:0}});if(!kinds.has(kind))throw Error("Colección inválida");return (await getDocsFromServer(collection(db,"ferias",id,kind))).docs.map(d=>({...d.data(),id:d.id}))};
+  const list=async(id,kind)=>{if(kind==="supplies")return (await getDocsFromServer(collection(db,"insumos"))).docs.map(d=>{const x=d.data();return {...x,id:d.id,name:x.name??x.nombre??d.id,unit:x.unit??x.unidad??"",unitCost:Number(x.cantidadPaquete)>0?Number(x.costoPaquete)/Number(x.cantidadPaquete):Number(x.unitCost??x.costoUnitario??NaN),available:0}});if(!kinds.has(kind))throw Error("Colección inválida");return (await getDocsFromServer(collection(db,"ferias",id,kind))).docs.map(d=>({...d.data(),id:d.id}))};
   const listFairs=async()=> (await getDocsFromServer(collection(db,"ferias"))).docs.map(d=>({...d.data(),id:d.id}));
   async function saveFair(id,data){
     if(!data.name.trim()||!data.start||!data.end||data.end<data.start||!["preparation","active","finished"].includes(data.status))throw Error("Revisá los datos de la feria");
@@ -43,7 +43,7 @@ export function fairStore(db){
       const product=p.data();if(product.provisional||!product.recipe?.length)throw Error("Confirmá una receta real y sus costos antes de producir");
       const ids=[...new Set((product.recipe||[]).map(x=>x.supplyId))];
       const refs=ids.map(k=>doc(db,"insumos",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
-      const supplies=snaps.map((s,i)=>{if(!s.exists())throw Error("Insumo inexistente");const x=s.data();const unitCost=Number(x.unitCost??x.costoUnitario??NaN);positive(unitCost,"Costo del insumo",true);return {...x,unitCost,available:0,id:ids[i]}});
+      const supplies=snaps.map((s,i)=>{if(!s.exists())throw Error("Insumo inexistente");const x=s.data();const unitCost=Number(x.cantidadPaquete)>0?Number(x.costoPaquete)/Number(x.cantidadPaquete):Number(x.unitCost??x.costoUnitario??NaN);positive(unitCost,"Costo del insumo",true);return {...x,unitCost,available:0,id:ids[i]}});
       positive(qty,"Cantidad");if(!Number.isInteger(qty))throw Error("Cantidad entera requerida");const needs=product.recipe.map(x=>({id:x.supplyId,required:x.qty*qty}));
       const unitCost=recipeCost(product,supplies);
       
