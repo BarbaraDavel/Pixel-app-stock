@@ -59,7 +59,7 @@ export function fairStore(db){
   }
   async function reverseBatch(id,key){
     const ref=child(id,"batches",key);
-    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.voided)return;if(batch.kind==="resale")throw Error("Las compras requieren una reversión de compra");
+    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.voided)return;if(["resale","transfer"].includes(batch.kind))throw Error("Las compras requieren una reversión de compra");
       if(batch.remaining!==batch.qty)throw Error("El lote tiene unidades utilizadas");
       const productRef=child(id,"products",batch.productId),p=await tx.get(productRef);
       if(!p.exists()||p.data().available<batch.qty||p.data().produced<batch.qty)throw Error("Stock insuficiente para revertir");
@@ -138,5 +138,25 @@ export function fairStore(db){
       else {if(!["pending","planned","produced","discarded"].includes(action))throw Error("Estado inválido");tx.update(ref,{status:action,updatedAt:serverTimestamp()});}
     });
   }
-  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale,saveRequest,updateRequest};
+  async function transferStock(from,to,key,qty,operationId){
+    positive(qty,"Cantidad");if(!Number.isInteger(qty)||from===to)throw Error("Traslado inválido");
+    const source=child(from,"products",key),target=child(to,"products",operationId),record=child(from,"transfers",operationId),incoming=child(to,"transfers",operationId);
+    const candidates=(await list(from,"batches")).filter(b=>b.productId===key&&!b.voided&&b.remaining>0).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||a.id.localeCompare(b.id));
+    await runTransaction(db,async tx=>{
+      const [origin,destination,p,prior,t,inc]=await Promise.all([tx.get(root(from)),tx.get(root(to)),tx.get(source),tx.get(record),tx.get(target),tx.get(incoming)]);
+      if(prior.exists())return;
+      if(!origin.exists()||!destination.exists()||destination.data().status==="finished"||!p.exists()||t.exists()||inc.exists())throw Error("Destino u origen inválido");
+      const product=p.data();if(product.available<qty)throw Error("Stock insuficiente");
+      const refs=candidates.map(b=>child(from,"batches",b.id)),snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      let remaining=qty;const allocations=[];
+      for(let i=0;i<snaps.length&&remaining>0;i++){const b=snaps[i].data();if(!b||b.voided||b.remaining<=0||b.productId!==key)continue;const n=Math.min(remaining,b.remaining);allocations.push({i,qty:n,unitCost:b.unitCost});remaining-=n;}
+      if(remaining)throw Error("Stock histórico insuficiente");
+      tx.update(source,{available:product.available-qty,transferredOut:(product.transferredOut||0)+qty});
+      tx.set(target,{...product,recipe:[],provisional:false,planned:0,produced:0,purchased:0,sold:0,damaged:0,available:qty,transferredIn:qty,transferredOut:0,originFair:from,originProduct:key,updatedAt:serverTimestamp()});
+      allocations.forEach((a,i)=>{tx.update(refs[a.i],{remaining:snaps[a.i].data().remaining-a.qty});tx.set(child(to,"batches",operationId+"-"+i),{kind:"transfer",productId:target.id,qty:a.qty,remaining:a.qty,unitCost:a.unitCost,needs:[],originBatch:candidates[a.i].id,createdAt:serverTimestamp()});});
+      const data={from,to,productId:key,targetProductId:target.id,qty,cost:moneyRound(allocations.reduce((n,a)=>n+a.qty*a.unitCost,0)),createdAt:serverTimestamp()};
+      tx.set(record,{...data,direction:"out"});tx.set(incoming,{...data,direction:"in"});
+    });
+  }
+  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale,saveRequest,updateRequest,transferStock};
 }
