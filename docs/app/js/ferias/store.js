@@ -4,7 +4,7 @@ const kinds=new Set(["supplies","products","purchases","batches","sales","reques
 export function fairStore(db){
   const root=id=>doc(db,"ferias",id);
   const child=(id,kind,key)=>{if(!kinds.has(kind))throw Error("Colección inválida");return doc(db,"ferias",id,kind,key)};
-  const list=async(id,kind)=>{if(!kinds.has(kind))throw Error("Colección inválida");return (await getDocsFromServer(collection(db,"ferias",id,kind))).docs.map(d=>({...d.data(),id:d.id}))};
+  const list=async(id,kind)=>{if(kind==="supplies")return (await getDocsFromServer(collection(db,"insumos"))).docs.map(d=>{const x=d.data();return {...x,id:d.id,name:x.name??x.nombre??d.id,unit:x.unit??x.unidad??"",unitCost:Number(x.unitCost??x.costoUnitario??NaN),available:0}});if(!kinds.has(kind))throw Error("Colección inválida");return (await getDocsFromServer(collection(db,"ferias",id,kind))).docs.map(d=>({...d.data(),id:d.id}))};
   const listFairs=async()=> (await getDocsFromServer(collection(db,"ferias"))).docs.map(d=>({...d.data(),id:d.id}));
   async function saveFair(id,data){
     if(!data.name.trim()||!data.start||!data.end||data.end<data.start||!["preparation","active","finished"].includes(data.status))throw Error("Revisá los datos de la feria");
@@ -20,7 +20,7 @@ export function fairStore(db){
     await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(key&&!old.exists())throw Error("Producto inexistente");
       const {name,category,size,description,price,planned,recipe,extraCost,labor,promoQty,promoPrice,provisional,estimatedCost,estimatedMaterials}=p;
       positive(extraCost||0,"Adicionales",true);positive(labor||0,"Mano de obra",true);
-      for(const item of recipe||[]){positive(item.qty,"Cantidad de receta");const supply=await tx.get(child(id,"supplies",item.supplyId));if(!supply.exists())throw Error("Insumo inexistente");}
+      for(const item of recipe||[]){positive(item.qty,"Cantidad de receta");const supply=await tx.get(doc(db,"insumos",item.supplyId));if(!supply.exists())throw Error("Insumo inexistente");}
       if(promoQty||promoPrice){positive(promoQty,"Cantidad promoción");positive(promoPrice,"Precio promoción");if(!Number.isInteger(promoQty)||promoQty<2||promoPrice>price*promoQty)throw Error("Promoción inválida");}
       if(old.exists()&&old.data().available>0&&(old.data().variant||"")!==(p.variant||""))throw Error("No cambies la variante con stock disponible");
       tx.set(ref,{name,variant:p.variant||"",category:category||"",size:size||"",description:description||"",price,planned,recipe:recipe||[],extraCost:extraCost||0,labor:labor||0,promoQty:promoQty||0,promoPrice:promoPrice||0,provisional:!!provisional,estimatedCost:estimatedCost??null,estimatedMaterials:estimatedMaterials||[],...(!old.exists()?{produced:0,available:0,purchased:0,sold:0,damaged:0}:{}),updatedAt:serverTimestamp()},{merge:true});
@@ -42,13 +42,13 @@ export function fairStore(db){
     await runTransaction(db,async tx=>{await writable(tx,id);const [p,b]=await Promise.all([tx.get(ref),tx.get(batch)]);if(b.exists())return;if(!p.exists())throw Error("Producto inexistente");
       const product=p.data();if(product.provisional||!product.recipe?.length)throw Error("Confirmá una receta real y sus costos antes de producir");
       const ids=[...new Set((product.recipe||[]).map(x=>x.supplyId))];
-      const refs=ids.map(k=>child(id,"supplies",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
-      const supplies=snaps.map((s,i)=>{if(!s.exists())throw Error("Insumo inexistente");return {...s.data(),id:ids[i]}});
-      const needs=productionPlan(product,supplies,qty);if(needs.some(x=>x.missing>1e-8))throw Error("Insumos insuficientes");
+      const refs=ids.map(k=>doc(db,"insumos",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      const supplies=snaps.map((s,i)=>{if(!s.exists())throw Error("Insumo inexistente");const x=s.data();const unitCost=Number(x.unitCost??x.costoUnitario??NaN);positive(unitCost,"Costo del insumo",true);return {...x,unitCost,available:0,id:ids[i]}});
+      positive(qty,"Cantidad");if(!Number.isInteger(qty))throw Error("Cantidad entera requerida");const needs=product.recipe.map(x=>({id:x.supplyId,required:x.qty*qty}));
       const unitCost=recipeCost(product,supplies);
-      for(const n of needs)tx.update(child(id,"supplies",n.id),{available:Math.max(0,n.available-n.required)});
+      
       tx.update(ref,{produced:product.produced+qty,available:product.available+qty});
-      tx.set(batch,{productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>({supplyId:n.id,qty:n.required,unitCost:supplies.find(s=>s.id===n.id).unitCost})),createdAt:serverTimestamp()});
+      tx.set(batch,{kind:"shared-production",productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>({supplyId:n.id,qty:n.required,unitCost:supplies.find(s=>s.id===n.id).unitCost})),createdAt:serverTimestamp()});
     });
   }
   async function expense(id,p,operationId){
@@ -64,9 +64,9 @@ export function fairStore(db){
       if(batch.remaining!==batch.qty)throw Error("El lote tiene unidades utilizadas");
       const productRef=child(id,"products",batch.productId),p=await tx.get(productRef);
       if(!p.exists()||p.data().available<batch.qty||p.data().produced<batch.qty)throw Error("Stock insuficiente para revertir");
-      const refs=batch.needs.map(n=>child(id,"supplies",n.supplyId));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      const restoreNeeds=batch.kind==="shared-production"?[]:batch.needs;const refs=restoreNeeds.map(n=>child(id,"supplies",n.supplyId));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
       if(snaps.some(s=>!s.exists()))throw Error("Falta un insumo histórico");
-      batch.needs.forEach((n,i)=>tx.update(refs[i],{available:snaps[i].data().available+n.qty}));
+      restoreNeeds.forEach((n,i)=>tx.update(refs[i],{available:snaps[i].data().available+n.qty}));
       tx.update(productRef,{available:p.data().available-batch.qty,produced:p.data().produced-batch.qty});
       tx.update(ref,{voided:true,remaining:0,voidedAt:serverTimestamp()});
     });
