@@ -1,11 +1,45 @@
 import {collection,doc,getDocsFromServer,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
-import {positive,recipeCost,productionPlan,moneyRound,saleQuote} from "./domain.mjs";
-const kinds=new Set(["supplies","products","purchases","batches","sales","requests","transfers"]);
+import {positive,recipeCost,moneyRound,saleQuote,normalize} from "./domain.mjs";
+const kinds=new Set(["products","purchases","batches","sales","requests","transfers"]);
+const shared="inventario-global";
+const isGlobal=key=>key.startsWith("global-");
+const identity=(name,variant)=>encodeURIComponent(JSON.stringify([name,variant].map(normalize)));
+const supplyData=(id,x)=>({
+  id,name:x.name??x.nombre??id,unit:x.unit??x.unidad??"",
+  unitCost:Number(x.cantidadPaquete)>0?Number(x.costoPaquete??NaN)/Number(x.cantidadPaquete):Number(x.unitCost??x.costoUnitario??NaN),
+  available:0
+});
 export function fairStore(db){
   const root=id=>doc(db,"ferias",id);
-  const child=(id,kind,key)=>{if(!kinds.has(kind))throw Error("Colección inválida");return doc(db,"ferias",id,kind,key)};
-  const list=async(id,kind)=>{if(kind==="supplies")return (await getDocsFromServer(collection(db,"insumos"))).docs.map(d=>{const x=d.data();return {...x,id:d.id,name:x.name??x.nombre??d.id,unit:x.unit??x.unidad??"",unitCost:Number(x.cantidadPaquete)>0?Number(x.costoPaquete)/Number(x.cantidadPaquete):Number(x.unitCost??x.costoUnitario??NaN),available:0}});if(!kinds.has(kind))throw Error("Colección inválida");return (await getDocsFromServer(collection(db,"ferias",id,kind))).docs.map(d=>({...d.data(),id:d.id}))};
-  const listFairs=async()=> (await getDocsFromServer(collection(db,"ferias"))).docs.map(d=>({...d.data(),id:d.id}));
+  const inventory=kind=>collection(db,"ferias",shared,kind);
+  const child=(id,kind,key)=>{
+    if(!kinds.has(kind))throw Error("Colección inválida");
+    const global=(kind==="products"||kind==="batches")&&isGlobal(key);
+    return doc(db,"ferias",global?shared:id,kind,key);
+  };
+  const plan=(id,key)=>doc(db,"ferias",id,"plans",key);
+  const read=async ref=>(await getDocsFromServer(ref)).docs.map(d=>({...d.data(),id:d.id}));
+  const local=(id,kind)=>read(collection(db,"ferias",id,kind));
+  const list=async(id,kind)=>{
+    if(kind==="supplies")return (await read(collection(db,"insumos"))).map(x=>supplyData(x.id,x));
+    if(!kinds.has(kind))throw Error("Colección inválida");
+    const rows=await local(id,kind);
+    if(kind==="batches")return rows.concat((await read(inventory(kind))).filter(b=>b.fairId===id));
+    if(kind!=="products")return rows;
+    const [catalog,plans,batches,sales]=await Promise.all([
+      read(inventory(kind)),local(id,"plans"),list(id,"batches"),local(id,"sales")
+    ]);
+    return rows.concat(catalog.filter(p=>!p.deleted).map(p=>{
+      const lots=batches.filter(b=>b.productId===p.id&&!b.voided);
+      const sold=sales.filter(s=>!s.voided).flatMap(s=>s.items).filter(i=>i.productId===p.id);
+      return {...p,planned:plans.find(x=>x.id===p.id)?.qty??0,
+        produced:lots.filter(b=>b.kind==="shared-production").reduce((n,b)=>n+b.qty,0),
+        purchased:lots.filter(b=>b.kind==="resale").reduce((n,b)=>n+b.qty,0),
+        fairRemaining:lots.reduce((n,b)=>n+b.remaining,0),
+        sold:sold.reduce((n,i)=>n+i.qty,0)};
+    }));
+  };
+  const listFairs=async()=> (await read(collection(db,"ferias"))).filter(x=>x.id!==shared);
   async function saveFair(id,data){
     if(!data.name.trim()||!data.start||!data.end||data.end<data.start||!["preparation","active","finished"].includes(data.status))throw Error("Revisá los datos de la feria");
     const ref=id?root(id):doc(collection(db,"ferias"));
@@ -16,39 +50,55 @@ export function fairStore(db){
   async function saveProduct(id,key,p){
     if(!p.name.trim())throw Error("Ingresá nombre");
     positive(p.price,"Precio",true);positive(p.planned,"Plan",true);if(!Number.isInteger(p.planned))throw Error("Plan entero requerido");
-    const ref=key?child(id,"products",key):doc(collection(db,"ferias",id,"products"));
-    await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(key&&!old.exists())throw Error("Producto inexistente");
-      const {name,category,size,description,price,planned,recipe,extraCost,labor,promoQty,promoPrice,provisional,estimatedCost,estimatedMaterials}=p;
+    const ref=child(id,"products",key||"global-"+doc(inventory("products")).id);
+    const nameKey=identity(p.name,p.variant||"");
+    if(nameKey.length>1200)throw Error("El nombre y la variante son demasiado largos");
+    const index=doc(db,"ferias",shared,"identities",nameKey);
+    await runTransaction(db,async tx=>{
+      const old=await tx.get(ref);
+      if(key&&!old.exists())throw Error("Producto inexistente");
+      const previous=old.data();
+      if(previous?.deleted)throw Error("Producto eliminado");
+      const global=isGlobal(ref.id);
+      if(!global)await writable(tx,id);
+      const indexed=global?await tx.get(index):null;
+      if(indexed?.exists()&&indexed.data().productId!==ref.id)throw Error("Ya existe un producto con ese nombre y variante");
+      const previousIndex=global&&previous?.nameKey&&previous.nameKey!==nameKey
+        ?doc(db,"ferias",shared,"identities",previous.nameKey):null;
+      const {category,size,description,price,planned,recipe,extraCost,labor,promoQty,promoPrice,provisional,estimatedCost,estimatedMaterials}=p;
       positive(extraCost||0,"Adicionales",true);positive(labor||0,"Mano de obra",true);
-      for(const item of recipe||[]){positive(item.qty,"Cantidad de receta");const supply=await tx.get(doc(db,"insumos",item.supplyId));if(!supply.exists())throw Error("Insumo inexistente");}
+      for(const item of recipe||[]){
+        positive(item.qty,"Cantidad de receta");
+        const supply=await tx.get(doc(db,"insumos",item.supplyId));
+        if(!supply.exists())throw Error("Insumo inexistente");
+      }
       if(promoQty||promoPrice){positive(promoQty,"Cantidad promoción");positive(promoPrice,"Precio promoción");if(!Number.isInteger(promoQty)||promoQty<2||promoPrice>price*promoQty)throw Error("Promoción inválida");}
-      if(old.exists()&&old.data().available>0&&(old.data().variant||"")!==(p.variant||""))throw Error("No cambies la variante con stock disponible");
-      tx.set(ref,{name,variant:p.variant||"",category:category||"",size:size||"",description:description||"",price,planned,recipe:recipe||[],extraCost:extraCost||0,labor:labor||0,promoQty:promoQty||0,promoPrice:promoPrice||0,provisional:!!provisional,estimatedCost:estimatedCost??null,estimatedMaterials:estimatedMaterials||[],...(!old.exists()?{produced:0,available:0,purchased:0,sold:0,damaged:0}:{}),updatedAt:serverTimestamp()},{merge:true});
+      if(previous?.available>0&&normalize(previous.variant)!==normalize(p.variant))throw Error("No cambies la variante con stock disponible");
+      const fair=id&&global?await tx.get(root(id)):null;
+      if(global){
+        if(previousIndex)tx.delete(previousIndex);
+        tx.set(index,{productId:ref.id});
+        if(fair?.exists()&&fair.data().status!=="finished")tx.set(plan(id,ref.id),{qty:planned});
+      }
+      tx.set(ref,{name:p.name.trim(),variant:(p.variant||"").trim(),category:category||"",size:size||"",description:description||"",price,recipe:recipe||[],extraCost:extraCost||0,labor:labor||0,promoQty:promoQty||0,promoPrice:promoPrice||0,provisional:!!provisional,estimatedCost:estimatedCost??null,estimatedMaterials:estimatedMaterials||[],
+        ...(global?{nameKey}:{planned}),...(!old.exists()?{produced:0,available:0,purchased:0,sold:0,damaged:0}:{}),updatedAt:serverTimestamp()},{merge:true});
     });return ref.id;
   }
-  async function purchaseSupply(id,key,p,operationId){
-    positive(p.packagePrice,"Precio",true);positive(p.unitsPerPackage,"Unidades");positive(p.packages,"Paquetes");if(!p.name.trim())throw Error("Ingresá nombre");
-    const ref=key?child(id,"supplies",key):doc(collection(db,"ferias",id,"supplies"));
-    const purchase=child(id,"purchases",operationId);
-    await runTransaction(db,async tx=>{await writable(tx,id);const [old,prior]=await Promise.all([tx.get(ref),tx.get(purchase)]);if(prior.exists())return;if(key&&!old.exists())throw Error("Insumo inexistente");
-      if(!p.unit?.trim()||!p.date)throw Error("Completá unidad y fecha");if(old.exists()&&old.data().unit!==p.unit)throw Error("No se puede cambiar la unidad de un insumo existente");
-      const units=p.unitsPerPackage*p.packages,amount=moneyRound(p.packagePrice*p.packages);
-      tx.set(ref,{name:p.name,description:p.description||"",category:p.category||"",supplier:p.supplier||"",date:p.date,unit:p.unit,packagePrice:p.packagePrice,unitsPerPackage:p.unitsPerPackage,unitCost:p.packagePrice/p.unitsPerPackage,available:(old.data()?.available||0)+units,notes:p.notes||""},{merge:true});
-      tx.set(purchase,{kind:"supply",supplyId:ref.id,concept:p.name,qty:units,amount,date:p.date,supplier:p.supplier||"",method:p.method||"",notes:p.notes||"",createdAt:serverTimestamp()});
-    });
-  }
   async function produce(id,key,qty,operationId){
-    const ref=child(id,"products",key),batch=child(id,"batches",operationId);
+    const ref=child(id,"products",key),batch=child(id,"batches",isGlobal(key)?"global-"+operationId:operationId);
     await runTransaction(db,async tx=>{await writable(tx,id);const [p,b]=await Promise.all([tx.get(ref),tx.get(batch)]);if(b.exists())return;if(!p.exists())throw Error("Producto inexistente");
-      const product=p.data();if(product.provisional||!product.recipe?.length)throw Error("Confirmá una receta real y sus costos antes de producir");
+      const product=p.data();if(product.archived||product.deleted)throw Error("Producto fuera del catálogo");if(product.provisional||!product.recipe?.length)throw Error("Confirmá una receta real y sus costos antes de producir");
       const ids=[...new Set((product.recipe||[]).map(x=>x.supplyId))];
       const refs=ids.map(k=>doc(db,"insumos",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
-      const supplies=snaps.map((s,i)=>{if(!s.exists())throw Error("Insumo inexistente");const x=s.data();const unitCost=Number(x.cantidadPaquete)>0?Number(x.costoPaquete)/Number(x.cantidadPaquete):Number(x.unitCost??x.costoUnitario??NaN);positive(unitCost,"Costo del insumo",true);return {...x,unitCost,available:0,id:ids[i]}});
+      const supplies=snaps.map((s,i)=>{
+        if(!s.exists())throw Error("Insumo inexistente");
+        return supplyData(ids[i],s.data());
+      });
       positive(qty,"Cantidad");if(!Number.isInteger(qty))throw Error("Cantidad entera requerida");const needs=product.recipe.map(x=>({id:x.supplyId,required:x.qty*qty}));
       const unitCost=recipeCost(product,supplies);
       
       tx.update(ref,{produced:product.produced+qty,available:product.available+qty});
-      tx.set(batch,{kind:"shared-production",productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>({supplyId:n.id,qty:n.required,unitCost:supplies.find(s=>s.id===n.id).unitCost})),createdAt:serverTimestamp()});
+      tx.set(batch,{kind:"shared-production",fairId:id,productName:product.name,variant:product.variant||"",productId:key,qty,remaining:qty,unitCost,needs:needs.map(n=>({supplyId:n.id,qty:n.required,unitCost:supplies.find(s=>s.id===n.id).unitCost})),createdAt:serverTimestamp()});
     });
   }
   async function expense(id,p,operationId){
@@ -60,46 +110,37 @@ export function fairStore(db){
   }
   async function reverseBatch(id,key){
     const ref=child(id,"batches",key);
-    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.voided)return;if(["resale","transfer"].includes(batch.kind))throw Error("Las compras requieren una reversión de compra");
+    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.fairId&&batch.fairId!==id)throw Error("Lote de otra feria");if(batch.voided)return;if(!["shared-production","production","initial"].includes(batch.kind))throw Error("Las compras requieren una reversión de compra");
       if(batch.remaining!==batch.qty)throw Error("El lote tiene unidades utilizadas");
       const productRef=child(id,"products",batch.productId),p=await tx.get(productRef);
-      if(!p.exists()||p.data().available<batch.qty||p.data().produced<batch.qty)throw Error("Stock insuficiente para revertir");
-      const restoreNeeds=batch.kind==="shared-production"?[]:batch.needs;const refs=restoreNeeds.map(n=>child(id,"supplies",n.supplyId));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
-      if(snaps.some(s=>!s.exists()))throw Error("Falta un insumo histórico");
-      restoreNeeds.forEach((n,i)=>tx.update(refs[i],{available:snaps[i].data().available+n.qty}));
-      tx.update(productRef,{available:p.data().available-batch.qty,produced:p.data().produced-batch.qty});
+      if(!p.exists()||p.data().available<batch.qty||(batch.kind!=="initial"&&p.data().produced<batch.qty))throw Error("Stock insuficiente para revertir");
+      tx.update(productRef,{available:p.data().available-batch.qty,
+        produced:Math.max(0,p.data().produced-(batch.kind==="initial"&&batch.fairId?0:batch.qty))});
       tx.update(ref,{voided:true,remaining:0,voidedAt:serverTimestamp()});
-    });
-  }
-  async function editSupply(id,key,p){
-    positive(p.packagePrice,"Precio",true);positive(p.unitsPerPackage,"Unidades");if(!p.name.trim())throw Error("Ingresá nombre");
-    const ref=child(id,"supplies",key);
-    await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(!old.exists())throw Error("Insumo inexistente");
-      tx.update(ref,{name:p.name.trim(),supplier:p.supplier||"",packagePrice:p.packagePrice,unitsPerPackage:p.unitsPerPackage,unitCost:p.packagePrice/p.unitsPerPackage,notes:p.notes||""});
     });
   }
   async function buyResale(id,key,p,operationId){
     positive(p.qty,"Cantidad");positive(p.amount,"Importe");if(!Number.isInteger(p.qty)||!p.date)throw Error("Revisá cantidad y fecha");
-    const ref=child(id,"products",key),purchase=child(id,"purchases",operationId),batch=child(id,"batches",operationId);
+    const ref=child(id,"products",key),purchase=child(id,"purchases",operationId),batch=child(id,"batches",isGlobal(key)?"global-"+operationId:operationId);
     await runTransaction(db,async tx=>{await writable(tx,id);const [old,prior,lot]=await Promise.all([tx.get(ref),tx.get(purchase),tx.get(batch)]);if(prior.exists())return;if(lot.exists()||!old.exists())throw Error("Producto inexistente u operación duplicada");
-      const product=old.data();if(product.provisional||(product.recipe||[]).length)throw Error("Seleccioná un producto de reventa sin receta");
+      const product=old.data();if(product.archived||product.deleted||product.provisional||(product.recipe||[]).length)throw Error("Seleccioná un producto de reventa sin receta");
       const amount=moneyRound(p.amount);
       tx.update(ref,{purchased:(product.purchased||0)+p.qty,available:product.available+p.qty});
       tx.set(purchase,{kind:"resale",productId:key,concept:product.name,qty:p.qty,amount,date:p.date,supplier:p.supplier||"",method:p.method||"",createdAt:serverTimestamp()});
-      tx.set(batch,{kind:"resale",productId:key,qty:p.qty,remaining:p.qty,unitCost:amount/p.qty,needs:[],createdAt:serverTimestamp()});
+      tx.set(batch,{kind:"resale",fairId:id,productName:product.name,variant:product.variant||"",productId:key,qty:p.qty,remaining:p.qty,unitCost:amount/p.qty,needs:[],createdAt:serverTimestamp()});
     });
   }
   async function sell(id,lines,discount,payments,operationId){
     const sale=child(id,"sales",operationId);
-    const lots=await list(id,"batches");
+    const lots=(await local(id,"batches")).concat(await read(inventory("batches")));
     const ids=[...new Set(lines.map(l=>l.productId))];
-    const candidates=lots.filter(l=>ids.includes(l.productId)&&!l.voided&&l.remaining>0).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||a.id.localeCompare(b.id));
+    const candidates=lots.filter(l=>ids.includes(l.productId)&&!l.voided&&l.remaining>0).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||(a.createdAt?.nanoseconds||0)-(b.createdAt?.nanoseconds||0)||a.id.localeCompare(b.id));
     return runTransaction(db,async tx=>{
       await writable(tx,id);const prior=await tx.get(sale);if(prior.exists())return prior.data();
       const refs=ids.map(k=>child(id,"products",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
       const products=snaps.map((s,i)=>{if(!s.exists())throw Error("Producto inexistente");return {...s.data(),id:ids[i]}});
       const quote=saleQuote(lines,products,discount);
-      const methods=new Set(["cash","transfer","other"]);
+      const methods=new Set(["cash","transfer","debit","credit","other"]);
       for(const p of payments){if(!methods.has(p.method))throw Error("Medio de pago inválido");positive(p.amount,"Pago",true);}
       if(moneyRound(payments.reduce((a,p)=>a+p.amount,0))!==quote.total)throw Error("Los pagos deben coincidir con el total");
       const lotRefs=candidates.map(l=>child(id,"batches",l.id));const lotSnaps=await Promise.all(lotRefs.map(r=>tx.get(r)));
@@ -141,8 +182,9 @@ export function fairStore(db){
   }
   async function transferStock(from,to,key,qty,operationId){
     positive(qty,"Cantidad");if(!Number.isInteger(qty)||from===to)throw Error("Traslado inválido");
+    if(isGlobal(key))throw Error("El stock global ya está disponible en todas las ferias");
     const source=child(from,"products",key),target=child(to,"products",operationId),record=child(from,"transfers",operationId),incoming=child(to,"transfers",operationId);
-    const candidates=(await list(from,"batches")).filter(b=>b.productId===key&&!b.voided&&b.remaining>0).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||a.id.localeCompare(b.id));
+    const candidates=(await list(from,"batches")).filter(b=>b.productId===key&&!b.voided&&b.remaining>0).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||(a.createdAt?.nanoseconds||0)-(b.createdAt?.nanoseconds||0)||a.id.localeCompare(b.id));
     await runTransaction(db,async tx=>{
       const [origin,destination,p,prior,t,inc]=await Promise.all([tx.get(root(from)),tx.get(root(to)),tx.get(source),tx.get(record),tx.get(target),tx.get(incoming)]);
       if(prior.exists())return;
@@ -159,8 +201,97 @@ export function fairStore(db){
       tx.set(record,{...data,direction:"out"});tx.set(incoming,{...data,direction:"in"});
     });
   }
-  async function addStock(id,key,qty,cost,operationId){
- positive(qty,"Cantidad");positive(cost,"Costo",true);if(!Number.isInteger(qty))throw Error("Cantidad entera requerida");const ref=child(id,"products",key),batch=child(id,"batches",operationId);await runTransaction(db,async tx=>{await writable(tx,id);const [p,b]=await Promise.all([tx.get(ref),tx.get(batch)]);if(b.exists())return;if(!p.exists())throw Error("Producto inexistente");tx.update(ref,{available:p.data().available+qty,produced:p.data().produced+qty});tx.set(batch,{kind:"initial",productId:key,qty,remaining:qty,unitCost:cost,needs:[],createdAt:serverTimestamp()});});}
- async function archiveProduct(id,key){const ref=child(id,"products",key);await runTransaction(db,async tx=>{await writable(tx,id);const p=await tx.get(ref);if(!p.exists())throw Error("Producto inexistente");if(p.data().available>0)throw Error("Retirá el stock antes de archivar");tx.update(ref,{archived:true});});}
- return {addStock,archiveProduct,listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale,saveRequest,updateRequest,transferStock};
+  async function adoptStock(id,sourceKey,targetKey,qty,op){
+    positive(qty,"Cantidad");
+    if(!Number.isSafeInteger(qty)||isGlobal(sourceKey)||!isGlobal(targetKey))throw Error("Seleccioná un producto histórico y uno del catálogo");
+    const source=child(id,"products",sourceKey),target=child(id,"products",targetKey);
+    const movement=child(id,"transfers",op);
+    const candidates=(await local(id,"batches")).filter(b=>b.productId===sourceKey&&!b.voided&&b.remaining>0)
+      .sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||(a.createdAt?.nanoseconds||0)-(b.createdAt?.nanoseconds||0)||a.id.localeCompare(b.id));
+    await runTransaction(db,async tx=>{
+      const [fair,origin,dest,prior]=await Promise.all([tx.get(root(id)),tx.get(source),tx.get(target),tx.get(movement)]);
+      if(prior.exists())return;
+      if(!fair.exists()||!origin.exists()||!dest.exists()||dest.data().archived||dest.data().deleted)throw Error("El producto seleccionado ya no está disponible");
+      const previous=origin.data(),product=dest.data();
+      if(identity(previous.name,previous.variant||"")!==product.nameKey)throw Error("El nombre y la variante deben coincidir con el catálogo");
+      if(!Number.isSafeInteger(previous.available)||previous.available<qty)throw Error("Stock insuficiente");
+      const refs=candidates.map(b=>child(id,"batches",b.id)),snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      let pending=qty;
+      const allocations=[];
+      for(const [i,snap] of snaps.entries()){
+        if(!pending)break;
+        const lot=snap.data();
+        if(!lot||lot.voided||lot.remaining<=0||lot.productId!==sourceKey)continue;
+        const n=Math.min(pending,lot.remaining);
+        pending-=n;
+        positive(lot.unitCost,"Costo histórico",true);
+        allocations.push({i,qty:n,unitCost:lot.unitCost});
+      }
+      if(pending)throw Error("Stock histórico insuficiente");
+      tx.update(source,{available:previous.available-qty,transferredOut:(previous.transferredOut||0)+qty});
+      tx.update(target,{available:product.available+qty});
+      allocations.forEach((a,i)=>{
+        tx.update(refs[a.i],{remaining:snaps[a.i].data().remaining-a.qty});
+        tx.set(child(id,"batches","global-"+op+"-"+i),{kind:"transfer",fairId:id,productId:targetKey,
+          productName:product.name,variant:product.variant||"",qty:a.qty,remaining:a.qty,unitCost:a.unitCost,
+          originBatch:refs[a.i].id,createdAt:serverTimestamp()});
+      });
+      tx.set(movement,{direction:"catalog",productId:sourceKey,targetProductId:targetKey,productName:product.name,
+        qty,cost:moneyRound(allocations.reduce((n,a)=>n+a.qty*a.unitCost,0)),createdAt:serverTimestamp()});
+    });
+  }
+  async function adjustStock(id,key,qty,cost,reason,operationId,initial=false){
+    if(!Number.isSafeInteger(qty)||qty===0||(initial&&qty<0))throw Error("Ingresá una cantidad entera válida");
+    if(qty>0)positive(cost,"Costo",true);
+    if(!reason.trim())throw Error("Ingresá el motivo");
+    const global=isGlobal(key);
+    const ref=child(id,"products",key),batch=child(id,"batches",global?"global-"+operationId:operationId);
+    const movement=child(id,"transfers",operationId);
+    const candidates=qty<0?(await (global?read(inventory("batches")):local(id,"batches")))
+      .filter(b=>b.productId===key&&!b.voided&&b.remaining>0)
+      .sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||(a.createdAt?.nanoseconds||0)-(b.createdAt?.nanoseconds||0)||a.id.localeCompare(b.id)):[];
+    await runTransaction(db,async tx=>{
+      await writable(tx,id);
+      const [p,b,m]=await Promise.all([tx.get(ref),tx.get(batch),tx.get(movement)]);
+      if(b.exists()||m.exists())return;
+      const product=p.data();
+      if(!p.exists()||product.archived||product.deleted)throw Error("Producto fuera del catálogo");
+      if(!Number.isSafeInteger(product.available+qty)||product.available+qty<0)throw Error("Stock insuficiente");
+      const refs=candidates.map(b=>child(id,"batches",b.id));
+      const snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      const allocations=[];
+      let pending=Math.max(0,-qty);
+      for(let i=0;i<snaps.length&&pending;i++){
+        const lot=snaps[i].data();
+        if(!lot||lot.voided||lot.productId!==key||lot.remaining<=0)continue;
+        const taken=Math.min(lot.remaining,pending);
+        pending-=taken;
+        allocations.push({batchId:refs[i].id,qty:taken,unitCost:lot.unitCost});
+        tx.update(refs[i],{remaining:lot.remaining-taken});
+      }
+      if(pending)throw Error("Stock histórico insuficiente");
+      tx.update(ref,{available:product.available+qty});
+      if(qty>0)tx.set(batch,{kind:initial?"initial":"adjustment",fairId:id,productId:key,productName:product.name,
+        variant:product.variant||"",qty,remaining:qty,unitCost:cost,needs:[],reason,createdAt:serverTimestamp()});
+      tx.set(movement,{direction:"adjustment",productId:key,productName:product.name,qty,reason,allocations,
+        cost:moneyRound(qty>0?qty*cost:allocations.reduce((n,a)=>n+a.qty*a.unitCost,0)),createdAt:serverTimestamp()});
+    });
+  }
+  const addStock=(id,key,qty,cost,op)=>adjustStock(id,key,qty,cost,"Carga inicial",op,true);
+  async function productStatus(id,key,action){
+    const ref=child(id,"products",key);
+    await runTransaction(db,async tx=>{
+      if(!isGlobal(key))await writable(tx,id);
+      const p=await tx.get(ref),product=p.data();
+      if(!p.exists()||product.deleted)throw Error("Producto inexistente");
+      if(action!=="restore"&&product.available!==0)throw Error("Retirá el stock antes de archivar o eliminar");
+      if(action==="delete"){
+        if(product.sold>0)throw Error("Archivá el producto para conservar la posibilidad de anular sus ventas");
+        if(!isGlobal(key))throw Error("Archivá el producto histórico para conservar su referencia");
+        tx.delete(doc(db,"ferias",shared,"identities",product.nameKey));
+        tx.update(ref,{deleted:true,archived:true});
+      }else tx.update(ref,{archived:action==="archive"});
+    });
+  }
+  return {addStock,adjustStock,adoptStock,productStatus,listFairs,list,saveFair,saveProduct,produce,expense,reverseBatch,buyResale,sell,voidSale,saveRequest,updateRequest,transferStock};
 }

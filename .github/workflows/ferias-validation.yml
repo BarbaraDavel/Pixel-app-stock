@@ -14,8 +14,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/ferias-domain.test.mjs
+      - run: node --test tests/ferias-domain.test.mjs tests/ferias-store.test.mjs
       - run: |
           node --input-type=module --check < docs/app/js/ferias/store.js
           node --input-type=module --check < docs/app/js/ferias/view.js
           node --input-type=module --check < docs/app/js/app.js
+      - run: node scripts/build-ferias-demo.mjs && git diff --exit-code -- ferias-demo-2.html
+      - run: npm install --no-save --no-package-lock playwright@1.62.0
+      - run: npx playwright install --with-deps chromium
+      - run: node --test tests/ferias-browser.cjs

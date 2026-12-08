@@ -8,3 +8,10 @@ test("inversión y gastos sin duplicación",()=>{assert.deepEqual(summarize({pur
 test("promoción A6 y unidades restantes",()=>{const p={...a6Template,id:"a",available:5};assert.equal(saleQuote([{productId:"a",qty:3}],[p]).total,13500);assert.equal(saleQuote([{productId:"a",qty:2}],[p],500).total,8000);});
 test("venta rechaza stock insuficiente y cantidades inválidas",()=>{const p={...a6Template,id:"a",available:2};for(const qty of [3,-1,1.5,NaN])assert.throws(()=>saleQuote([{productId:"a",qty}],[p]));assert.throws(()=>saleQuote([{productId:"a",qty:1}],[{...p,available:NaN}]));});
 test("planificación acumula materiales compartidos",()=>{const p={name:"A",planned:3,produced:1,recipe:[{supplyId:"s",qty:0.5}]};const f=materialForecast([p,p],[{id:"s",name:"Papel",unit:"hoja",available:1,unitCost:100}]);assert.equal(f.materials[0].missing,1);assert.equal(f.materials[0].estimatedCost,100);});
+
+test("la calculadora distingue ganancia por lote, margen y precio sugerido", async () => {
+ const {profitability}=await import("../docs/app/js/ferias/domain.mjs");
+ assert.deepEqual(profitability(300,500,4,40),{manufacturing:1200,profit:800,margin:40,suggested:500});
+ assert.equal(profitability(300,0,1,0).margin,null);
+ assert.throws(()=>profitability(300,500,4,100),/margen/);
+});

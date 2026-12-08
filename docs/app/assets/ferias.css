@@ -1,0 +1,74 @@
+.pixel-ferias .fair-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin-block: 1rem;
+}
+.pixel-ferias form,
+.pixel-ferias details {
+  margin-block: .75rem;
+  padding: .85rem;
+  border: 1px solid var(--border, #dac7b7);
+  border-radius: .75rem;
+}
+.pixel-ferias label {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  margin-block: .55rem;
+}
+.pixel-ferias label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+}
+.pixel-ferias input:not([type="checkbox"]),
+.pixel-ferias select {
+  font: inherit;
+  min-height: 2.75rem;
+  min-width: 0;
+}
+.pixel-ferias [hidden] {
+  display: none !important;
+}
+.pixel-ferias .fair-sale-results {
+  max-height: 19rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pixel-ferias [data-sale-item],
+.pixel-ferias .fair-cart-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding-block: .3rem;
+}
+.pixel-ferias .fair-cart-row input {
+  width: 6rem;
+}
+.pixel-ferias [data-form="sale"] button {
+  min-height: 44px;
+}
+.pixel-ferias [data-quote],
+.pixel-ferias output {
+  display: block;
+  font-weight: 700;
+}
+.pixel-ferias [role="alert"]:empty {
+  display: none;
+}
+@media (max-width: 550px) {
+  .pixel-ferias .fair-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .pixel-ferias .fair-tabs button {
+    flex: 0 0 auto;
+  }
+  .pixel-ferias form {
+    padding: .6rem;
+  }
+  .pixel-ferias [data-form="sale"] button[type="submit"] {
+    width: 100%;
+  }
+}
