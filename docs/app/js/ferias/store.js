@@ -19,7 +19,11 @@ export function fairStore(db){
     const ref=key?child(id,"products",key):doc(collection(db,"ferias",id,"products"));
     await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(key&&!old.exists())throw Error("Producto inexistente");
       const {name,category,size,description,price,planned,recipe,extraCost,labor,promoQty,promoPrice,provisional,estimatedCost,estimatedMaterials}=p;
-      tx.set(ref,{name,category:category||"",size:size||"",description:description||"",price,planned,recipe:recipe||[],extraCost:extraCost||0,labor:labor||0,promoQty:promoQty||0,promoPrice:promoPrice||0,provisional:!!provisional,estimatedCost:estimatedCost??null,estimatedMaterials:estimatedMaterials||[],...(!old.exists()?{produced:0,available:0,purchased:0,sold:0,damaged:0}:{}),updatedAt:serverTimestamp()},{merge:true});
+      positive(extraCost||0,"Adicionales",true);positive(labor||0,"Mano de obra",true);
+      for(const item of recipe||[]){positive(item.qty,"Cantidad de receta");const supply=await tx.get(child(id,"supplies",item.supplyId));if(!supply.exists())throw Error("Insumo inexistente");}
+      if(promoQty||promoPrice){positive(promoQty,"Cantidad promoción");positive(promoPrice,"Precio promoción");if(!Number.isInteger(promoQty)||promoQty<2||promoPrice>price*promoQty)throw Error("Promoción inválida");}
+      if(old.exists()&&old.data().available>0&&(old.data().variant||"")!==(p.variant||""))throw Error("No cambies la variante con stock disponible");
+      tx.set(ref,{name,variant:p.variant||"",category:category||"",size:size||"",description:description||"",price,planned,recipe:recipe||[],extraCost:extraCost||0,labor:labor||0,promoQty:promoQty||0,promoPrice:promoPrice||0,provisional:!!provisional,estimatedCost:estimatedCost??null,estimatedMaterials:estimatedMaterials||[],...(!old.exists()?{produced:0,available:0,purchased:0,sold:0,damaged:0}:{}),updatedAt:serverTimestamp()},{merge:true});
     });return ref.id;
   }
   async function purchaseSupply(id,key,p,operationId){
@@ -55,7 +59,7 @@ export function fairStore(db){
   }
   async function reverseBatch(id,key){
     const ref=child(id,"batches",key);
-    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.voided)return;
+    await runTransaction(db,async tx=>{await writable(tx,id);const b=await tx.get(ref);if(!b.exists())throw Error("Lote inexistente");const batch=b.data();if(batch.voided)return;if(batch.kind==="resale")throw Error("Las compras requieren una reversión de compra");
       if(batch.remaining!==batch.qty)throw Error("El lote tiene unidades utilizadas");
       const productRef=child(id,"products",batch.productId),p=await tx.get(productRef);
       if(!p.exists()||p.data().available<batch.qty||p.data().produced<batch.qty)throw Error("Stock insuficiente para revertir");
@@ -66,5 +70,23 @@ export function fairStore(db){
       tx.update(ref,{voided:true,remaining:0,voidedAt:serverTimestamp()});
     });
   }
-  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch};
+  async function editSupply(id,key,p){
+    positive(p.packagePrice,"Precio",true);positive(p.unitsPerPackage,"Unidades");if(!p.name.trim())throw Error("Ingresá nombre");
+    const ref=child(id,"supplies",key);
+    await runTransaction(db,async tx=>{await writable(tx,id);const old=await tx.get(ref);if(!old.exists())throw Error("Insumo inexistente");
+      tx.update(ref,{name:p.name.trim(),supplier:p.supplier||"",packagePrice:p.packagePrice,unitsPerPackage:p.unitsPerPackage,unitCost:p.packagePrice/p.unitsPerPackage,notes:p.notes||""});
+    });
+  }
+  async function buyResale(id,key,p,operationId){
+    positive(p.qty,"Cantidad");positive(p.amount,"Importe");if(!Number.isInteger(p.qty)||!p.date)throw Error("Revisá cantidad y fecha");
+    const ref=child(id,"products",key),purchase=child(id,"purchases",operationId),batch=child(id,"batches",operationId);
+    await runTransaction(db,async tx=>{await writable(tx,id);const [old,prior,lot]=await Promise.all([tx.get(ref),tx.get(purchase),tx.get(batch)]);if(prior.exists())return;if(lot.exists()||!old.exists())throw Error("Producto inexistente u operación duplicada");
+      const product=old.data();if(product.provisional||(product.recipe||[]).length)throw Error("Seleccioná un producto de reventa sin receta");
+      const amount=moneyRound(p.amount);
+      tx.update(ref,{purchased:(product.purchased||0)+p.qty,available:product.available+p.qty});
+      tx.set(purchase,{kind:"resale",productId:key,concept:product.name,qty:p.qty,amount,date:p.date,supplier:p.supplier||"",method:p.method||"",createdAt:serverTimestamp()});
+      tx.set(batch,{kind:"resale",productId:key,qty:p.qty,remaining:p.qty,unitCost:amount/p.qty,needs:[],createdAt:serverTimestamp()});
+    });
+  }
+  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale};
 }
