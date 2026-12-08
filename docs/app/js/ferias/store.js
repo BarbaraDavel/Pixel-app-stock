@@ -159,5 +159,8 @@ export function fairStore(db){
       tx.set(record,{...data,direction:"out"});tx.set(incoming,{...data,direction:"in"});
     });
   }
-  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale,saveRequest,updateRequest,transferStock};
+  async function addStock(id,key,qty,cost,operationId){
+ positive(qty,"Cantidad");positive(cost,"Costo",true);if(!Number.isInteger(qty))throw Error("Cantidad entera requerida");const ref=child(id,"products",key),batch=child(id,"batches",operationId);await runTransaction(db,async tx=>{await writable(tx,id);const [p,b]=await Promise.all([tx.get(ref),tx.get(batch)]);if(b.exists())return;if(!p.exists())throw Error("Producto inexistente");tx.update(ref,{available:p.data().available+qty,produced:p.data().produced+qty});tx.set(batch,{kind:"initial",productId:key,qty,remaining:qty,unitCost:cost,needs:[],createdAt:serverTimestamp()});});}
+ async function archiveProduct(id,key){const ref=child(id,"products",key);await runTransaction(db,async tx=>{await writable(tx,id);const p=await tx.get(ref);if(!p.exists())throw Error("Producto inexistente");if(p.data().available>0)throw Error("Retirá el stock antes de archivar");tx.update(ref,{archived:true});});}
+ return {addStock,archiveProduct,listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale,saveRequest,updateRequest,transferStock};
 }
