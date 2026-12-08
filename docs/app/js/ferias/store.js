@@ -1,5 +1,5 @@
 import {collection,doc,getDocsFromServer,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
-import {positive,recipeCost,productionPlan,moneyRound} from "./domain.mjs";
+import {positive,recipeCost,productionPlan,moneyRound,saleQuote} from "./domain.mjs";
 const kinds=new Set(["supplies","products","purchases","batches","sales","requests","transfers"]);
 export function fairStore(db){
   const root=id=>doc(db,"ferias",id);
@@ -88,5 +88,41 @@ export function fairStore(db){
       tx.set(batch,{kind:"resale",productId:key,qty:p.qty,remaining:p.qty,unitCost:amount/p.qty,needs:[],createdAt:serverTimestamp()});
     });
   }
-  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale};
+  async function sell(id,lines,discount,payments,operationId){
+    const sale=child(id,"sales",operationId);
+    const lots=await list(id,"batches");
+    const ids=[...new Set(lines.map(l=>l.productId))];
+    const candidates=lots.filter(l=>ids.includes(l.productId)&&!l.voided&&l.remaining>0).sort((a,b)=>(a.createdAt?.seconds||0)-(b.createdAt?.seconds||0)||a.id.localeCompare(b.id));
+    return runTransaction(db,async tx=>{
+      await writable(tx,id);const prior=await tx.get(sale);if(prior.exists())return prior.data();
+      const refs=ids.map(k=>child(id,"products",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
+      const products=snaps.map((s,i)=>{if(!s.exists())throw Error("Producto inexistente");return {...s.data(),id:ids[i]}});
+      const quote=saleQuote(lines,products,discount);
+      const methods=new Set(["cash","transfer","other"]);
+      for(const p of payments){if(!methods.has(p.method))throw Error("Medio de pago inválido");positive(p.amount,"Pago",true);}
+      if(moneyRound(payments.reduce((a,p)=>a+p.amount,0))!==quote.total)throw Error("Los pagos deben coincidir con el total");
+      const lotRefs=candidates.map(l=>child(id,"batches",l.id));const lotSnaps=await Promise.all(lotRefs.map(r=>tx.get(r)));
+      const allocations=[];let cost=0;
+      for(const item of quote.items){let remaining=item.qty;
+        for(let i=0;i<lotSnaps.length&&remaining>0;i++){const l=lotSnaps[i].data();if(!l||l.voided||l.productId!==item.productId||l.remaining<=0)continue;const qty=Math.min(remaining,l.remaining);positive(l.unitCost,"Costo histórico",true);allocations.push({batchId:candidates[i].id,productId:item.productId,qty,unitCost:l.unitCost});remaining-=qty;cost+=qty*l.unitCost;}
+        if(remaining)throw Error("Stock histórico insuficiente; actualizá y reintentá");
+      }
+      for(const a of allocations){const i=candidates.findIndex(l=>l.id===a.batchId);tx.update(lotRefs[i],{remaining:lotSnaps[i].data().remaining-a.qty});}
+      for(const item of quote.items){const p=products.find(p=>p.id===item.productId);tx.update(child(id,"products",item.productId),{available:p.available-item.qty,sold:(p.sold||0)+item.qty});}
+      const record={...quote,payments,allocations,cost:moneyRound(cost),voided:false,createdAt:serverTimestamp()};
+      tx.set(sale,record);return record;
+    });
+  }
+  async function voidSale(id,key){
+    const ref=child(id,"sales",key);
+    await runTransaction(db,async tx=>{await writable(tx,id);const snap=await tx.get(ref);if(!snap.exists())throw Error("Venta inexistente");const s=snap.data();if(s.voided)return;
+      const ps=await Promise.all(s.items.map(i=>tx.get(child(id,"products",i.productId))));
+      const bs=await Promise.all(s.allocations.map(a=>tx.get(child(id,"batches",a.batchId))));
+      if(ps.some((p,i)=>!p.exists()||p.data().sold<s.items[i].qty)||bs.some((b,i)=>!b.exists()||b.data().voided||b.data().remaining+s.allocations[i].qty>b.data().qty))throw Error("No se puede restituir el stock histórico");
+      s.items.forEach((i,n)=>tx.update(child(id,"products",i.productId),{available:ps[n].data().available+i.qty,sold:ps[n].data().sold-i.qty}));
+      s.allocations.forEach((a,n)=>tx.update(child(id,"batches",a.batchId),{remaining:bs[n].data().remaining+a.qty}));
+      tx.update(ref,{voided:true,voidedAt:serverTimestamp()});
+    });
+  }
+  return {listFairs,list,saveFair,saveProduct,purchaseSupply,produce,expense,reverseBatch,editSupply,buyResale,sell,voidSale};
 }
