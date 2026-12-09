@@ -216,3 +216,53 @@
   .pixel-ferias .fair-tools { padding-inline: .55rem; }
   .pixel-ferias .fair-sale-results { max-height: 13rem; }
 }
+
+.pixel-ferias .fair-sale-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  padding-top: .6rem;
+  color: var(--fair-muted);
+  font-size: .8rem;
+}
+.pixel-ferias .fair-sale-pages .btn { padding-inline: .55rem; }
+.pixel-ferias .fair-notice {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  max-width: min(25rem, calc(100vw - 2rem));
+  padding: .6rem .75rem;
+  background: var(--fair-paper);
+  border: 1px solid #6a9d7c;
+  border-radius: .75rem;
+  box-shadow: 0 12px 35px #0e0919a0;
+  font-weight: 700;
+}
+.pixel-ferias .fair-notice[data-kind="error"] { border-color: #ffb082; }
+.pixel-ferias .fair-notice .btn { margin-left: auto; }
+.pixel-ferias .fair-dialog {
+  width: min(27rem, calc(100% - 2rem));
+  padding: 1rem;
+  color: var(--fair-ink);
+  background: var(--fair-paper);
+  border: 1px solid var(--fair-line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 48px #090510b0;
+}
+.pixel-ferias .fair-dialog::backdrop { background: #0b0716b8; }
+.pixel-ferias .fair-dialog h3 { margin-top: 0; }
+.pixel-ferias .fair-dialog form {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin: 0;
+  padding: .45rem 0 0;
+  border: 0;
+}

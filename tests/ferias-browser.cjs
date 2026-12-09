@@ -25,21 +25,24 @@ test("demo móvil sin red: venta con promoción, vuelto, caja, sobrantes y carte
     await page.getByRole("button",{name:/Agregar Plancha/}).click();
     await page.getByRole("searchbox").press("Enter");
     assert.equal(await page.locator("[data-cart] input").count(),2);
-    await page.locator("[data-total]").getByText(/10.500/).waitFor();
-    await page.getByLabel("Efectivo recibido").fill("12000");
+    await page.getByText("Sumar monto extra",{exact:true}).click();
+    await page.getByLabel("Monto extra ($)").fill("500");
+    await page.locator("[data-total]").getByText(/11.000/).waitFor();
+    await page.getByLabel("Efectivo recibido").fill("12500");
     await page.getByText(/Vuelto:.*1.500/).waitFor();
     await page.getByRole("button",{name:"Guardar venta"}).click();
     const receipt=page.getByRole("region",{name:"Venta guardada"});
     await receipt.getByText("Total cobrado").waitFor();
-    await receipt.getByText(/10.500/).first().waitFor();
+    await receipt.getByText(/11.000/).first().waitFor();
     await receipt.getByText(/2 × Cuadernito/).waitFor();
     await receipt.getByText(/1 × Plancha/).waitFor();
+    await receipt.getByText(/Monto extra:.*500/).waitFor();
     await receipt.getByText("Efectivo recibido").waitFor();
     await receipt.getByText(/1.500/).waitFor();
     await receipt.getByRole("button",{name:"Nueva venta"}).click();
     assert.equal(await page.getByRole("button",{name:"Guardar venta"}).isDisabled(),true);
     await page.getByRole("button",{name:"Balance",exact:true}).click();
-    await page.getByText(/Ventas:.*10.500/).waitFor();
+    await page.getByText(/Ventas:.*11.000/).waitFor();
     await page.locator("details").filter({has:page.locator("li",{hasText:"Plancha de stickers"})}).locator("summary").click();
     await page.getByRole("button",{name:"Anular venta"}).waitFor();
     await page.getByText("Más herramientas",{exact:true}).click();
@@ -74,7 +77,8 @@ test("demo móvil sin red: venta con promoción, vuelto, caja, sobrantes y carte
     await stickers.getByRole("button",{name:"Agregar material"}).click();
     await stickers.getByLabel("Papel obra A4 (hoja)",{exact:true}).fill("3");
     await stickers.getByRole("button",{name:"Guardar",exact:true}).click();
-    await page.getByText("Operación guardada correctamente.").waitFor();
+    await page.getByRole("status").filter({hasText:"Producto guardado."}).waitFor();
+    await page.getByRole("button",{name:"Cerrar aviso"}).click();
     await stickers.locator(":scope > summary").click();
     await stickers.getByText(/Receta por unidad · 1 material/).click();
     assert.equal(await stickers.getByLabel("Papel obra A4 (hoja)",{exact:true}).inputValue(),"3");
@@ -90,6 +94,37 @@ test("demo móvil sin red: venta con promoción, vuelto, caja, sobrantes y carte
     assert.equal(await adjust.getByLabel("Cuánto te costó cada unidad ($)").isVisible(),false);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth>innerWidth);
     assert.equal(overflow,false);
+    await page.getByRole("button",{name:"Cambiar de feria"}).click();
+    await page.getByRole("button",{name:/Feria de primavera/}).click();
+    await page.getByRole("button",{name:"Balance",exact:true}).click();
+    await page.locator("details").filter({has:page.locator("li",{hasText:"Plancha de stickers"})}).locator("summary").click();
+    await page.getByRole("button",{name:"Anular venta"}).click();
+    const confirm=page.getByRole("dialog",{name:"Anular venta"});
+    await confirm.getByRole("button",{name:"Cancelar"}).click();
+    await page.getByText(/Ventas:.*11.000/).waitFor();
+    await page.getByRole("button",{name:"Anular venta"}).click();
+    await confirm.getByRole("button",{name:"Anular venta"}).click();
+    await page.getByRole("status").filter({hasText:"Venta anulada."}).waitFor();
+
+    await page.evaluate(()=>{
+      const key="pixel-ferias-demo-v2";
+      const data=JSON.parse(localStorage.getItem(key));
+      for(let i=1;i<=98;i++){
+        data["ferias/inventario-global/products/global-fixture-"+i]={name:"Producto de prueba "+i,available:4,price:100};
+      }
+      localStorage.setItem(key,JSON.stringify(data));
+    });
+    await page.reload();
+    await page.getByRole("button",{name:/Feria de primavera/}).click();
+    await page.getByText("1–6 de 100").waitFor();
+    assert.equal(await page.locator("[data-sale-item]").count(),6);
+    await page.getByRole("button",{name:/Agregar Cuadernito/}).click();
+    await page.getByRole("button",{name:"Siguiente"}).click();
+    await page.getByText("7–12 de 100").waitFor();
+    await page.getByRole("searchbox").fill("producto de prueba 98");
+    await page.getByRole("button",{name:"Agregar Producto de prueba 98",exact:true}).click();
+    assert.equal(await page.locator("[data-sale-item]").count(),1);
+    assert.equal(await page.locator("[data-cart] input").count(),2);
     assert.deepEqual(requests,[]);
     assert.deepEqual(errors,[]);
   } finally {

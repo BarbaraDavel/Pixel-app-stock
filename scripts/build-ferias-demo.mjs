@@ -45,8 +45,8 @@ if(localStorage.getItem(KEY)===null){
   const stickers=await demo.saveProduct("demo-1",null,{name:"Plancha de stickers",variant:"Bosque",price:2000,planned:0});
   await demo.addStock("demo-1",stickers,8,400,crypto.randomUUID());
 }
-document.querySelector("#reset").onclick=()=>{
-  if(confirm("¿Restablecer los datos ficticios?")){localStorage.removeItem(KEY);location.reload();}
+document.querySelector("#reset").onclick=async()=>{
+  if(await confirmFair(document.querySelector(".pixel-ferias"),"Restablecer demo","Se borrarán los cambios de prueba guardados en este navegador.","Restablecer")){localStorage.removeItem(KEY);location.reload();}
 };
 await renderFerias({root:document.querySelector("#root"),db:{}});
 </script></body></html>

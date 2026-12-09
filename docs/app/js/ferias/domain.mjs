@@ -39,12 +39,12 @@ export function materialForecast(products,supplies){
  }
  return {pending,materials:[...totals].map(([id,required])=>{const s=supplies.find(x=>x.id===id);const missing=Math.max(0,required-s.available);return {id,name:s.name,unit:s.unit,required,available:s.available,missing,estimatedCost:moneyRound(missing*s.unitCost)};})};
 }
-export function saleQuote(lines,products,discount=0){
- positive(discount,"Descuento",true);const grouped=new Map();
+export function saleQuote(lines,products,discount=0,extra=0){
+ positive(discount,"Descuento",true);positive(extra,"Monto extra",true);const grouped=new Map();
  for(const l of lines){positive(l.qty,"Cantidad");if(!Number.isInteger(l.qty))throw Error("Cantidad entera requerida");grouped.set(l.productId,(grouped.get(l.productId)||0)+l.qty);}
  if(!grouped.size)throw Error("Carrito vacío");
  const items=[...grouped].map(([productId,qty])=>{const p=products.find(x=>x.id===productId);if(!p||p.archived||p.deleted||!Number.isFinite(p.available)||p.available<qty)throw Error("Stock insuficiente");positive(p.price,"Precio",true);const promo=p.promoQty>=2&&p.promoPrice>0&&p.promoPrice<=p.price*p.promoQty;const packs=promo?Math.floor(qty/p.promoQty):0;return {productId,name:p.name,variant:p.variant||"",qty,price:p.price,packs,total:moneyRound(packs*(p.promoPrice||0)+(qty-packs*(p.promoQty||0))*p.price)};});
- const subtotal=moneyRound(items.reduce((a,x)=>a+x.total,0));if(discount>subtotal)throw Error("Descuento superior al total");return {items,subtotal,discount,total:moneyRound(subtotal-discount)};
+ const subtotal=moneyRound(items.reduce((a,x)=>a+x.total,0));if(discount>subtotal)throw Error("Descuento superior al total");return {items,subtotal,discount,extra:moneyRound(extra),total:moneyRound(subtotal-discount+moneyRound(extra))};
 }
 
 export const normalize = value => String(value??"").normalize("NFD").replace(/\p{M}/gu,"").trim().toLocaleLowerCase("es-AR").replace(/\s+/g," ");

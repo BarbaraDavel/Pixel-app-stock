@@ -227,6 +227,56 @@ main{padding-bottom:1.5rem}
   .pixel-ferias .fair-tools { padding-inline: .55rem; }
   .pixel-ferias .fair-sale-results { max-height: 13rem; }
 }
+
+.pixel-ferias .fair-sale-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .35rem;
+  padding-top: .6rem;
+  color: var(--fair-muted);
+  font-size: .8rem;
+}
+.pixel-ferias .fair-sale-pages .btn { padding-inline: .55rem; }
+.pixel-ferias .fair-notice {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  max-width: min(25rem, calc(100vw - 2rem));
+  padding: .6rem .75rem;
+  background: var(--fair-paper);
+  border: 1px solid #6a9d7c;
+  border-radius: .75rem;
+  box-shadow: 0 12px 35px #0e0919a0;
+  font-weight: 700;
+}
+.pixel-ferias .fair-notice[data-kind="error"] { border-color: #ffb082; }
+.pixel-ferias .fair-notice .btn { margin-left: auto; }
+.pixel-ferias .fair-dialog {
+  width: min(27rem, calc(100% - 2rem));
+  padding: 1rem;
+  color: var(--fair-ink);
+  background: var(--fair-paper);
+  border: 1px solid var(--fair-line);
+  border-radius: 1rem;
+  box-shadow: 0 16px 48px #090510b0;
+}
+.pixel-ferias .fair-dialog::backdrop { background: #0b0716b8; }
+.pixel-ferias .fair-dialog h3 { margin-top: 0; }
+.pixel-ferias .fair-dialog form {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .45rem;
+  margin: 0;
+  padding: .45rem 0 0;
+  border: 0;
+}
 </style></head>
 <body><header class="demo-header"><div><h1>Pixel · Ferias</h1>
 <p>Demo con datos ficticios</p></div>
@@ -296,12 +346,12 @@ function materialForecast(products,supplies){
  }
  return {pending,materials:[...totals].map(([id,required])=>{const s=supplies.find(x=>x.id===id);const missing=Math.max(0,required-s.available);return {id,name:s.name,unit:s.unit,required,available:s.available,missing,estimatedCost:moneyRound(missing*s.unitCost)};})};
 }
-function saleQuote(lines,products,discount=0){
- positive(discount,"Descuento",true);const grouped=new Map();
+function saleQuote(lines,products,discount=0,extra=0){
+ positive(discount,"Descuento",true);positive(extra,"Monto extra",true);const grouped=new Map();
  for(const l of lines){positive(l.qty,"Cantidad");if(!Number.isInteger(l.qty))throw Error("Cantidad entera requerida");grouped.set(l.productId,(grouped.get(l.productId)||0)+l.qty);}
  if(!grouped.size)throw Error("Carrito vacío");
  const items=[...grouped].map(([productId,qty])=>{const p=products.find(x=>x.id===productId);if(!p||p.archived||p.deleted||!Number.isFinite(p.available)||p.available<qty)throw Error("Stock insuficiente");positive(p.price,"Precio",true);const promo=p.promoQty>=2&&p.promoPrice>0&&p.promoPrice<=p.price*p.promoQty;const packs=promo?Math.floor(qty/p.promoQty):0;return {productId,name:p.name,variant:p.variant||"",qty,price:p.price,packs,total:moneyRound(packs*(p.promoPrice||0)+(qty-packs*(p.promoQty||0))*p.price)};});
- const subtotal=moneyRound(items.reduce((a,x)=>a+x.total,0));if(discount>subtotal)throw Error("Descuento superior al total");return {items,subtotal,discount,total:moneyRound(subtotal-discount)};
+ const subtotal=moneyRound(items.reduce((a,x)=>a+x.total,0));if(discount>subtotal)throw Error("Descuento superior al total");return {items,subtotal,discount,extra:moneyRound(extra),total:moneyRound(subtotal-discount+moneyRound(extra))};
 }
 
 const normalize = value => String(value??"").normalize("NFD").replace(/\p{M}/gu,"").trim().toLocaleLowerCase("es-AR").replace(/\s+/g," ");
@@ -458,7 +508,7 @@ function fairStore(db){
       tx.set(batch,{kind:"resale",fairId:id,productName:product.name,variant:product.variant||"",productId:key,qty:p.qty,remaining:p.qty,unitCost:amount/p.qty,needs:[],createdAt:serverTimestamp()});
     });
   }
-  async function sell(id,lines,discount,payments,operationId){
+  async function sell(id,lines,discount,payments,operationId,extra=0){
     const sale=child(id,"sales",operationId);
     const lots=(await local(id,"batches")).concat(await read(inventory("batches")));
     const ids=[...new Set(lines.map(l=>l.productId))];
@@ -467,7 +517,7 @@ function fairStore(db){
       await writable(tx,id);const prior=await tx.get(sale);if(prior.exists())return prior.data();
       const refs=ids.map(k=>child(id,"products",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
       const products=snaps.map((s,i)=>{if(!s.exists())throw Error("Producto inexistente");return {...s.data(),id:ids[i]}});
-      const quote=saleQuote(lines,products,discount);
+      const quote=saleQuote(lines,products,discount,extra);
       const methods=new Set(["cash","transfer","debit","credit","other"]);
       for(const p of payments){if(!methods.has(p.method))throw Error("Medio de pago inválido");positive(p.amount,"Pago",true);}
       if(moneyRound(payments.reduce((a,p)=>a+p.amount,0))!==quote.total)throw Error("Los pagos deben coincidir con el total");
@@ -639,16 +689,56 @@ const field=(name,label,type="text",value="",required=true)=>'<label>'+esc(label
 const button=(label,action)=>'<button type="button" class="btn ghost" data-action="'+action+'">'+esc(label)+'</button>';
 const paymentNames={cash:"Efectivo",transfer:"Transferencia",debit:"Débito",credit:"Crédito",other:"Otro"};
 const receiptLines=sale=>'<ul class="fair-receipt-lines">'+sale.items.map(item=>'<li><span>'+item.qty+' × '+esc(label(item))+'</span><strong>'+money(item.total)+'</strong></li>').join("")+'</ul>';
+const saleAdjustments=sale=>(sale.discount>0?'<p>Descuento adicional: '+money(sale.discount)+'</p>':'')+
+ (sale.extra>0?'<p>Monto extra: '+money(sale.extra)+'</p>':'');
 const paymentLines=sale=>(sale.payments??[]).filter(payment=>payment.amount>0||sale.total===0).map(payment=>'<li><span>'+esc(paymentNames[payment.method]??"Otro")+'</span><strong>'+money(payment.amount)+'</strong></li>').join("");
 const recipeRow=(id,name,qty)=>'<div class="fair-recipe-row">'+field("recipe:"+id,name,"number",qty)+'<button type="button" class="btn ghost" data-remove-material>Quitar</button></div>';
+const salePageSize=6;
+const saveMessages={
+ fair:"Feria abierta.",editFair:"Datos de la feria guardados.",request:"Solicitud registrada.",
+ requestStatus:"Estado de la solicitud actualizado.",transfer:"Traslado registrado.",
+ expense:"Gasto registrado.",resale:"Compra registrada.",product:"Producto guardado.",
+ adopt:"Stock incorporado al catálogo.",initial:"Stock inicial registrado.",
+ adjust:"Ajuste de stock registrado.",produce:"Producción registrada."
+};
+async function confirmFair(host,title,description,action){
+ const dialog=document.createElement("dialog");
+ dialog.className="fair-dialog";
+ dialog.setAttribute("aria-label",title);
+ dialog.innerHTML='<h3>'+esc(title)+'</h3><p>'+esc(description)+'</p><form method="dialog"><button class="btn ghost" value="cancel" autofocus>Cancelar</button><button class="btn primary" value="confirm">'+esc(action)+'</button></form>';
+ host.append(dialog);
+ const closed=new Promise(resolve=>dialog.addEventListener("close",()=>resolve(dialog.returnValue==="confirm"),{once:true}));
+ dialog.showModal();
+ const confirmed=await closed;
+ dialog.remove();
+ return confirmed;
+}
+const saleProductRow=p=>'<div data-sale-item><span><strong>'+esc(label(p))+'</strong><small>'+
+ (p.available>0?p.available+' disponibles':'Agotado')+(p.promoQty>=2?' · '+p.promoQty+' por '+money(p.promoPrice):'')+
+ '</small></span><div class="fair-product-action"><strong>'+money(p.price)+'</strong>'+
+ (p.available>0?'<button type="button" class="btn ghost" data-add="'+esc(p.id)+'" aria-label="'+esc("Agregar "+label(p))+'">Agregar</button>':'')+'</div></div>';
 async function renderFerias({root,db}){
- const store=fairStore(db);let selected=null,tab="Vender",busy=false;let saleProducts=[],saleOperation=null;let receipt=null;
+ const store=fairStore(db);let selected=null,tab="Vender",busy=false;let saleProducts=[],saleOperation=null;let receipt=null;let salePage=0,noticeTimer;
 
  const host=document.createElement("section");host.className="section pixel-ferias";root.replaceChildren(host);
  const alive=()=>host.isConnected;
- const fail=e=>{if(alive())host.querySelector("[role=alert]").textContent=e.message||"No se pudo completar la operación";};
+ function notice(message,error=false){
+  if(!alive())return;
+  clearTimeout(noticeTimer);
+  const toast=host.querySelector("[data-notice]");
+  toast.dataset.kind=error?"error":"success";
+  toast.querySelector("[role=status]").textContent=error?"":message;
+  toast.querySelector("[role=alert]").textContent=error?message:"";
+  toast.hidden=false;
+  if(!error)noticeTimer=setTimeout(()=>{toast.hidden=true;},5500);
+ }
+ const fail=e=>notice(e.message||"No se pudo completar la operación",true);
+ async function saveAction(task,message){
+  busy=true;
+  try{await task();await draw();notice(message);}catch(e){fail(e);}finally{busy=false;}
+ }
  const form=(action,body)=>'<form data-form="'+action+'">'+body+'<button class="btn primary" type="submit">'+({produce:"Registrar producción",initial:"Cargar stock inicial",sale:"Guardar venta",fair:"Abrir feria",adjust:"Guardar ajuste"}[action]||"Guardar")+'</button></form>';
- const shell=body=>{if(alive())host.innerHTML='<div class="section-body"><p role="alert" aria-live="polite"></p>'+body+'</div>';};
+ const shell=body=>{if(alive())host.innerHTML='<div class="section-body">' +body+ '</div><div class="fair-notice" data-notice hidden><div role="status"></div><div role="alert"></div><button type="button" class="btn ghost" data-dismiss-notice aria-label="Cerrar aviso">×</button></div>';};
  async function draw(){
   if(!alive())return;
   shell("<p>Cargando ferias…</p>");
@@ -718,7 +808,7 @@ async function renderFerias({root,db}){
    if(tab==="Vender"&&receipt?.fairId===f.id){
     const {sale,received,change}=receipt;
     body+='<section class="fair-receipt" aria-labelledby="fair-receipt-title"><h3 id="fair-receipt-title" tabindex="-1">Venta guardada</h3><p>'+esc(f.name)+'</p>'+
-     receiptLines(sale)+(sale.discount>0?'<p>Descuento adicional: '+money(sale.discount)+'</p>':'')+
+     receiptLines(sale)+saleAdjustments(sale)+
      '<div class="fair-total"><span>Total cobrado</span><strong>'+money(sale.total)+'</strong></div>'+
      '<h4>Medios de pago</h4><ul class="fair-receipt-lines">'+paymentLines(sale)+
      (received!==null?'<li><span>Efectivo recibido</span><strong>'+money(received)+'</strong></li><li><span>Vuelto</span><strong>'+money(change)+'</strong></li>':'')+
@@ -728,13 +818,14 @@ async function renderFerias({root,db}){
     saleProducts=products;
     body+='<h3>Registrar venta</h3>'+form("sale",
      '<div class="fair-catalog"><label>Buscar producto<input type="search" data-sale-search placeholder="Nombre o variante" autocomplete="off" enterkeyhint="search"></label>'+
-     '<div class="fair-sale-results">'+products.map(p=>'<div data-sale-item="'+esc(normalize(label(p)))+'"><span><strong>'+esc(label(p))+'</strong><small>'+(p.available>0?p.available+' disponibles':'Agotado')+(p.promoQty>=2?' · '+p.promoQty+' por '+money(p.promoPrice):'')+'</small></span><div class="fair-product-action"><strong>'+money(p.price)+'</strong>'+(p.available>0?'<button type="button" class="btn ghost" data-add="'+esc(p.id)+'" aria-label="'+esc("Agregar "+label(p))+'">Agregar</button>':'')+'</div></div>').join("")+
-     '<p data-sale-empty '+(products.length?"hidden":"")+'>'+(products.length?"No se encontraron productos.":"Todavía no hay productos cargados.")+'</p></div></div>'+
+     '<div class="fair-sale-results" data-sale-results></div><p class="fair-hint" data-sale-empty hidden></p>'+
+     '<div class="fair-sale-pages" data-sale-pages hidden><button type="button" class="btn ghost" data-page="-1">Anterior</button>'+
+     '<span data-sale-count aria-live="polite"></span><button type="button" class="btn ghost" data-page="1">Siguiente</button></div></div>'+
      '<div class="fair-order"><h4>Productos de esta venta</h4><div data-cart></div><p data-cart-empty>Agregá los productos que lleva el cliente.</p></div>'+
      '<div class="fair-checkout"><div class="fair-total"><span>Total a cobrar</span><output data-total aria-live="polite">—</output></div>'+
      '<label>¿Cómo paga?<select name="method"><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="debit">Débito</option><option value="credit">Crédito</option><option value="other">Otro</option><option value="mixed">Efectivo y transferencia</option></select></label>'+
      '<div data-mixed hidden>'+field("cash","Parte en efectivo","number","0")+'</div><div data-received>'+field("received","Efectivo recibido","number","",false)+'</div>'+
-     '<p data-quote aria-live="polite"></p><details><summary>Aplicar descuento</summary>'+field("discount","Descuento adicional","number","0")+'</details></div>');
+     '<p data-quote aria-live="polite"></p><details><summary>Aplicar descuento</summary>'+field("discount","Descuento adicional","number","0")+'</details><details><summary>Sumar monto extra</summary>'+field("extra","Monto extra ($)","number","",false)+'</details></div>');
    }
    if(tab==="Solicitudes"){const reasons={soldout:"Agotado",notbrought:"No lo traje",custom:"Personalizado"};const states={pending:"Pendiente",planned:"Planificado",produced:"Producido",discarded:"Descartado"};body+='<h3>¿Qué te pidieron?</h3>'+form("request",field("name","Producto o temática")+'<label>Motivo<select name="reason">'+Object.entries(reasons).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</select></label>'+field("notes","Notas","text","",false)+field("budget","Precio que pagaría","text","",false)+field("contact","Contacto opcional","text","",false))+requests.sort((a,b)=>b.count-a.count).map(r=>'<details><summary>'+esc(r.name)+' · '+r.count+' consultas · '+esc(states[r.status])+'</summary><p>'+esc(reasons[r.reason])+' · '+esc(r.notes)+'</p><p>'+esc(r.budget)+' '+esc(r.contact)+'</p><button type="button" class="btn ghost" data-request="'+esc(r.id)+'" data-request-action="increment">+1 consulta</button>'+form("requestStatus",hidden("key",r.id)+'<label>Estado<select name="status">'+Object.entries(states).map(([k,v])=>'<option value="'+k+'" '+(k===r.status?"selected":"")+'>'+v+'</option>').join("")+'</select></label>')+'</details>').join("");}
    if(tab==="Balance"){
@@ -757,7 +848,7 @@ async function renderFerias({root,db}){
    if(tab==="Cartelitos")body+='<h3>Seleccioná los precios para imprimir</h3><p>Cartelitos de precios Pixel.</p>'+products.map(p=>'<label><input type="checkbox" data-sign="'+esc(p.id)+'" checked> '+esc(p.name)+' '+esc(p.variant)+'</label>').join("")+button("Imprimir selección","printSigns")+'<div data-sign-sheet>'+products.map(p=>'<article data-sign-card="'+esc(p.id)+'" style="background:#fff5e9;color:#785747;border:1px solid #d9bfa8;padding:20px;text-align:center;margin:8px"><img alt="Pixel" src="'+esc(fox)+'" style="width:70px;height:70px;object-fit:contain"><h3>'+esc(p.name)+' '+esc(p.variant)+'</h3><h2>'+money(p.price)+'</h2>'+(p.promoQty>=2?'<p>'+p.promoQty+' por '+money(p.promoPrice)+'</p>':'')+'<small>@pixel.stickerss</small></article>').join("")+'</div>';
    if(tab==="Comparar"){const rows=await Promise.all(fairs.map(async event=>{const [purchases,products,sales]=await Promise.all(["purchases","products","sales"].map(k=>store.list(event.id,k)));const m=summarize({purchases,products:products.map(p=>({...p,available:p.fairRemaining??p.available})),sales});const valid=sales.filter(s=>!s.voided);return {event,...m,cost:valid.reduce((a,s)=>a+s.cost,0),tickets:valid.length};}));if(!alive())return;body+="<h3>Historial y comparación</h3>"+rows.sort((a,b)=>b.event.start.localeCompare(a.event.start)).map(m=>'<details><summary>'+esc(m.event.name)+' · '+esc(dateLabel(m.event.start))+'</summary><p>Estado: '+esc(statusLabel(m.event.status))+'</p><p>Recaudación: '+money(m.revenue)+'</p><p>Compras: '+money(m.investment)+'</p><p>Gastos: '+money(m.expenses)+'</p><p>Resultado después de gastos: '+money(m.revenue-m.cost-m.expenses)+'</p><p>Ventas: '+m.tickets+' · Ticket promedio: '+money(m.tickets?m.revenue/m.tickets:0)+'</p><p>Fabricadas: '+m.produced+' · Unidades vigentes de sus lotes: '+m.available+'</p></details>').join("");}
    if(tab==="Balance"){
-    body+='<h3>Ventas registradas</h3>'+(sales.length?[...sales].sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(s=>'<details><summary>'+money(s.total)+' · '+esc(timestampLabel(s.createdAt))+(s.voided?' · Anulada':'')+'</summary>'+receiptLines(s)+'<ul class="fair-receipt-lines">'+paymentLines(s)+'</ul>'+(!s.voided&&f.status!=="finished"?'<button type="button" class="btn ghost" data-void-sale="'+esc(s.id)+'">Anular venta</button>':'')+'</details>').join(""):'<p>Todavía no hay ventas registradas.</p>')+button("Exportar datos CSV para Excel","exportBalance");
+    body+='<h3>Ventas registradas</h3>'+(sales.length?[...sales].sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0)).map(s=>'<details><summary>'+money(s.total)+' · '+esc(timestampLabel(s.createdAt))+(s.voided?' · Anulada':'')+'</summary>'+receiptLines(s)+saleAdjustments(s)+'<ul class="fair-receipt-lines">'+paymentLines(s)+'</ul>'+(!s.voided&&f.status!=="finished"?'<button type="button" class="btn ghost" data-void-sale="'+esc(s.id)+'">Anular venta</button>':'')+'</details>').join(""):'<p>Todavía no hay ventas registradas.</p>')+button("Exportar datos CSV para Excel","exportBalance");
    }
    if(tab==="Traslados"){const targets=fairs.filter(x=>x.id!==f.id&&x.status!=="finished");const available=products.filter(p=>p.available>0&&!p.id.startsWith("global-"));const transfers=await store.list(f.id,"transfers");if(!alive())return;body+="<h3>Trasladar sobrantes</h3><p>Sin registrar una nueva compra. Se conserva el costo histórico.</p>"+(targets.length&&available.length?form("transfer",'<label>Producto<select name="product">'+available.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' '+esc(p.variant)+' · '+p.available+'</option>').join("")+'</select></label><label>Feria destino<select name="target">'+targets.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join("")+'</select></label>'+field("qty","Cantidad","number","1")):"<p>No hay stock o ferias de destino disponibles.</p>")+transfers.filter(t=>["in","out"].includes(t.direction)).map(t=>'<p>'+esc(t.direction==="in"?"Entrada":"Salida")+' · '+t.qty+' unidades · '+money(t.cost)+' · '+esc(fairs.find(x=>x.id===(t.direction==="in"?t.from:t.to))?.name||"Feria")+'</p>').join("");}
    if(tab==="Traslados"){
@@ -773,12 +864,23 @@ async function renderFerias({root,db}){
    }
    shell(body);
    const saleForm=host.querySelector('form[data-form="sale"]');
-   if(saleForm)updateQuote(saleForm);
+   if(saleForm){salePage=0;renderSaleResults(saleForm);updateQuote(saleForm);}
   }catch(e){fail(e);}
  }
  host.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b||busy)return;
-  if(b.dataset.productStatus){if(b.dataset.productStatus!=="restore"&&!confirm("¿Confirmar el cambio en el catálogo?"))return;busy=true;try{await store.productStatus(selected,b.dataset.product,b.dataset.productStatus);await draw();}catch(e){fail(e);}finally{busy=false;}return;}
+  if(b.hasAttribute("data-dismiss-notice")){b.closest("[data-notice]").hidden=true;return;}
+  if(b.dataset.page){salePage+=Number(b.dataset.page);renderSaleResults(b.form);return;}
+  if(b.dataset.productStatus){
+   const action=b.dataset.productStatus;
+   if(action!=="restore"){
+    const deleting=action==="delete";
+    if(!await confirmFair(host,deleting?"Eliminar producto":"Archivar producto",
+      deleting?"El producto se quitará del catálogo de Ferias.":"El producto dejará de aparecer en la lista de venta.",deleting?"Eliminar":"Archivar"))return;
+   }
+   return saveAction(()=>store.productStatus(selected,b.dataset.product,action),
+    {delete:"Producto eliminado.",archive:"Producto archivado.",restore:"Producto reactivado."}[action]);
+  }
   if(b.dataset.action==="new-sale"){
    receipt=null;
    await draw();
@@ -808,19 +910,41 @@ async function renderFerias({root,db}){
   }
   if(b.hasAttribute("data-remove")){const f=b.closest("form");b.closest(".fair-cart-row").remove();updateQuote(f);return;}
   if(b.dataset.fair){receipt=null;selected=b.dataset.fair;tab=b.dataset.finished!==undefined?"Balance":"Vender";return draw();}
-  if(b.dataset.tab){if(tab===b.dataset.tab||!canLeaveSale())return;tab=b.dataset.tab;return draw();}
-  if(b.dataset.request){busy=true;try{await store.updateRequest(selected,b.dataset.request,b.dataset.requestAction);await draw();}catch(e){fail(e);}finally{busy=false;}return;}
-  if(b.dataset.voidSale){if(!confirm("¿Anular venta y devolver stock?"))return;busy=true;try{await store.voidSale(selected,b.dataset.voidSale);await draw();}catch(e){fail(e);}finally{busy=false;}return;}
-  if(b.dataset.reverse){if(!confirm("¿Revertir el lote de productos terminados?"))return;busy=true;b.disabled=true;try{await store.reverseBatch(selected,b.dataset.reverse);await draw();}catch(e){fail(e);}finally{busy=false;b.disabled=false;}return;}
+  if(b.dataset.tab){if(tab===b.dataset.tab||!(await canLeaveSale()))return;tab=b.dataset.tab;return draw();}
+  if(b.dataset.request)return saveAction(()=>store.updateRequest(selected,b.dataset.request,b.dataset.requestAction),"Consulta sumada.");
+  if(b.dataset.voidSale){
+   if(!await confirmFair(host,"Anular venta","Las unidades volverán al stock y se descontará la venta del balance.","Anular venta"))return;
+   return saveAction(()=>store.voidSale(selected,b.dataset.voidSale),"Venta anulada. El stock fue repuesto.");
+  }
+  if(b.dataset.reverse){
+   if(!await confirmFair(host,"Revertir lote","Las unidades de este lote se retirarán del stock disponible.","Revertir lote"))return;
+   return saveAction(()=>store.reverseBatch(selected,b.dataset.reverse),"Lote revertido.");
+  }
   if(b.dataset.action==="printSigns"){const cards=[...host.querySelectorAll("[data-sign-card]")].filter(c=>[...host.querySelectorAll("[data-sign]")].some(x=>x.checked&&x.dataset.sign===c.dataset.signCard));if(!cards.length){fail(Error("Seleccioná al menos un cartelito"));return;}const w=window.open("","_blank");if(!w){fail(Error("Permití ventanas emergentes para imprimir"));return;}w.document.write('<!doctype html><html lang="es"><head><title>Pixel - Cartelitos</title><style>@page{size:A4;margin:12mm}body{display:grid;grid-template-columns:1fr 1fr;gap:8mm;font-family:system-ui}article{break-inside:avoid;print-color-adjust:exact}</style></head><body>'+cards.map(c=>c.outerHTML).join("")+'</body></html>');w.document.close();await Promise.all([...w.document.images].map(img=>img.decode().catch(()=>{})));w.focus();w.print();return;}
-  if(b.dataset.action==="exportBalance"){busy=true;try{const [products,purchases,sales,batches,requests]=await Promise.all(["products","purchases","sales","batches","requests"].map(k=>store.list(selected,k)));const cell=v=>{let x=String(v??"");if(/^[=+@\-\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};const rows=[["Tipo","ID","Nombre o concepto","Cantidad","Importe ARS","Costo ARS","Estado"],...products.map(p=>["Producto",p.id,p.name+" "+(p.variant||""),p.available,p.price,"","Disponible"]),...purchases.map(p=>["Compra/gasto",p.id,p.concept,p.qty,p.amount,"",p.kind]),...sales.map(s=>["Venta",s.id,s.items.map(i=>i.name).join(", "),s.items.reduce((a,i)=>a+i.qty,0),s.total,s.cost,s.voided?"Anulada":"Confirmada"]),...batches.map(b=>["Lote",b.id,b.productId,b.remaining,"",b.unitCost,b.voided?"Anulado":"Vigente"]),...requests.map(r=>["Solicitud",r.id,r.name,r.count,"","",r.status])];const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>r.map(cell).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="pixel-feria-"+selected+".csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e);}finally{busy=false;}return;}
-  if(b.dataset.action==="back"&&canLeaveSale()){selected=null;return draw();}
-  if(b.dataset.action==="a6"){busy=true;b.disabled=true;try{if((await store.list(selected,"products")).some(p=>!p.archived&&p.name===a6Template.name))throw Error("La plantilla A6 ya está cargada");await store.saveProduct(selected,null,a6Template);await draw();}catch(e){fail(e);}finally{busy=false;b.disabled=false;}}
+  if(b.dataset.action==="exportBalance"){busy=true;try{const [products,purchases,sales,batches,requests]=await Promise.all(["products","purchases","sales","batches","requests"].map(k=>store.list(selected,k)));const cell=v=>{let x=String(v??"");if(/^[=+@\-\t\r]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';};const rows=[["Tipo","ID","Nombre o concepto","Cantidad","Importe ARS","Costo ARS","Estado","Monto extra ARS"],...products.map(p=>["Producto",p.id,p.name+" "+(p.variant||""),p.available,p.price,"","Disponible"]),...purchases.map(p=>["Compra/gasto",p.id,p.concept,p.qty,p.amount,"",p.kind]),...sales.map(s=>["Venta",s.id,s.items.map(i=>i.name).join(", "),s.items.reduce((a,i)=>a+i.qty,0),s.total,s.cost,s.voided?"Anulada":"Confirmada",s.extra??0]),...batches.map(b=>["Lote",b.id,b.productId,b.remaining,"",b.unitCost,b.voided?"Anulado":"Vigente"]),...requests.map(r=>["Solicitud",r.id,r.name,r.count,"","",r.status])];const url=URL.createObjectURL(new Blob(["\uFEFF"+rows.map(r=>Array.from({length:rows[0].length},(_,i)=>cell(r[i])).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="pixel-feria-"+selected+".csv";link.click();notice("Exportación preparada.");setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){fail(e);}finally{busy=false;}return;}
+  if(b.dataset.action==="back"&&(await canLeaveSale())){selected=null;return draw();}
+  if(b.dataset.action==="a6"){busy=true;b.disabled=true;try{if((await store.list(selected,"products")).some(p=>!p.archived&&p.name===a6Template.name))throw Error("La plantilla A6 ya está cargada");await store.saveProduct(selected,null,a6Template);await draw();notice("Plantilla agregada.");}catch(e){fail(e);}finally{busy=false;b.disabled=false;}}
  });
  function canLeaveSale(){
-  return !host.querySelector("[data-cart] .fair-cart-row")||confirm("Hay productos en el carrito. ¿Salir de esta venta?");
+  return !host.querySelector("[data-cart] .fair-cart-row")||confirmFair(host,"Salir de la venta","El carrito de esta venta se vaciará.","Salir de la venta");
  }
- function quoteForm(f){const d=Object.fromEntries(new FormData(f));return saleQuote(Object.keys(d).filter(k=>k.startsWith("qty:")&&Number(d[k])!==0).map(k=>({productId:k.slice(4),qty:Number(d[k])})),saleProducts,Number(d.discount||0));}
+ function renderSaleResults(form){
+  const query=normalize(form.querySelector("[data-sale-search]").value);
+  const matches=saleProducts.filter(p=>normalize(label(p)).includes(query));
+  const start=salePage*salePageSize;
+  const results=form.querySelector("[data-sale-results]");
+  results.innerHTML=matches.slice(start,start+salePageSize).map(saleProductRow).join("");
+  results.scrollTop=0;
+  const empty=form.querySelector("[data-sale-empty]");
+  empty.hidden=matches.length>0;
+  empty.textContent=saleProducts.length?"No se encontraron productos.":"Todavía no hay productos cargados.";
+  const pages=form.querySelector("[data-sale-pages]");
+  pages.hidden=matches.length<=salePageSize;
+  pages.querySelector("[data-sale-count]").textContent=(start+1)+"–"+Math.min(start+salePageSize,matches.length)+" de "+matches.length;
+  pages.querySelector('[data-page="-1"]').disabled=salePage===0;
+  pages.querySelector('[data-page="1"]').disabled=start+salePageSize>=matches.length;
+ }
+ function quoteForm(f){const d=Object.fromEntries(new FormData(f));return saleQuote(Object.keys(d).filter(k=>k.startsWith("qty:")&&Number(d[k])!==0).map(k=>({productId:k.slice(4),qty:Number(d[k])})),saleProducts,Number(d.discount||0),Number(d.extra||0));}
  function updateQuote(f){
   const data=new FormData(f);
   const method=data.get("method");
@@ -843,6 +967,7 @@ async function renderFerias({root,db}){
    for(const item of q.items)f.elements.namedItem("qty:"+item.productId).closest(".fair-cart-row").querySelector("[data-line-total]").textContent=money(item.total);
    const amounts=[];
    if(q.items.some(i=>i.packs))amounts.push("Promoción aplicada");
+   if(q.extra>0)amounts.push("Monto extra: "+money(q.extra));
    if(method==="mixed"&&cash<=q.total)amounts.push("Por transferencia: "+money(q.total-cash));
    if(received>0&&cash>0)amounts.push(received<cash?"Falta: "+money(cash-received):"Vuelto: "+money(received-cash));
    output.textContent=amounts.join(" · ");
@@ -875,23 +1000,19 @@ async function renderFerias({root,db}){
    }catch(err){out.textContent=err.message;}
   }
   const f=e.target.closest('form[data-form="sale"]');if(!f)return;
-  if(e.target.hasAttribute("data-sale-search")){
-   const q=normalize(e.target.value);
-   const results=[...f.querySelectorAll("[data-sale-item]")];
-   results.forEach(x=>x.hidden=!x.dataset.saleItem.includes(q));
-   if(results.length)f.querySelector("[data-sale-empty]").hidden=results.some(x=>!x.hidden);
-  }
+  if(e.target.hasAttribute("data-sale-search")){salePage=0;renderSaleResults(f);}
   updateQuote(f);
  });
  host.addEventListener("keydown",e=>{
   if(e.key==="Enter"&&e.target.hasAttribute("data-sale-search"))e.preventDefault();
  });
  host.addEventListener("submit",async e=>{
-  e.preventDefault();if(busy||!e.target.dataset.form)return;busy=true;const f=e.target;const submit=f.querySelector("button[type=submit]");submit.disabled=true;
+  if(!e.target.dataset.form)return;
+  e.preventDefault();if(busy)return;busy=true;const f=e.target;const submit=f.querySelector("button[type=submit]");submit.disabled=true;
   const d=Object.fromEntries(new FormData(f));const num=k=>Number(d[k]);const op=crypto.randomUUID();
 
   try{
-   if(f.dataset.form==="sale"){const q=quoteForm(f);const cash=num("cash");if(d.method==="mixed"&&(cash<0||cash>q.total))throw Error("Importe combinado inválido");const payments=d.method==="mixed"?[{method:"cash",amount:cash},{method:"transfer",amount:Math.round((q.total-cash)*100)/100}]:[{method:d.method,amount:q.total}];const due=payments.filter(p=>p.method==="cash").reduce((a,p)=>a+p.amount,0);if(due>0&&num("received")>0&&num("received")<due)throw Error("Efectivo recibido insuficiente");const signature=JSON.stringify([selected,q.items,q.discount,payments]);if(saleOperation&&saleOperation.signature!==signature)throw Error("Hay una venta sin confirmar. Reintentá con los mismos datos.");saleOperation??={signature,id:op};const sale=await store.sell(selected,q.items,q.discount,payments,saleOperation.id);saleOperation=null;
+   if(f.dataset.form==="sale"){const q=quoteForm(f);const cash=num("cash");if(d.method==="mixed"&&(cash<0||cash>q.total))throw Error("Importe combinado inválido");const payments=d.method==="mixed"?[{method:"cash",amount:cash},{method:"transfer",amount:Math.round((q.total-cash)*100)/100}]:[{method:d.method,amount:q.total}];const due=payments.filter(p=>p.method==="cash").reduce((a,p)=>a+p.amount,0);if(due>0&&num("received")>0&&num("received")<due)throw Error("Efectivo recibido insuficiente");const signature=JSON.stringify([selected,q.items,q.discount,q.extra,payments]);if(saleOperation&&saleOperation.signature!==signature)throw Error("Hay una venta sin confirmar. Reintentá con los mismos datos.");saleOperation??={signature,id:op};const sale=await store.sell(selected,q.items,q.discount,payments,saleOperation.id,q.extra);saleOperation=null;
     const received=due>0&&num("received")>0?num("received"):null;
     receipt={fairId:selected,sale,received,change:received===null?null:received-due};
     await draw();
@@ -899,7 +1020,7 @@ async function renderFerias({root,db}){
     return;}
    if(f.dataset.form==="request")await store.saveRequest(selected,op,d);
    if(f.dataset.form==="requestStatus")await store.updateRequest(selected,d.key,d.status);
-   if(f.dataset.form==="transfer"){if(!confirm("¿Confirmar traslado de stock entre ferias?"))return;await store.transferStock(selected,d.target,d.product,num("qty"),op);}
+   if(f.dataset.form==="transfer"){if(!await confirmFair(host,"Trasladar stock","Las unidades se pasarán a la feria elegida.","Trasladar"))return;await store.transferStock(selected,d.target,d.product,num("qty"),op);}
    if(f.dataset.form==="fair"){selected=await store.saveFair(null,{...d,status:"active"});tab="Vender";}
    if(f.dataset.form==="editFair"){await store.saveFair(selected,d);if(d.status==="finished")tab="Balance";}
    if(f.dataset.form==="expense")await store.expense(selected,{...d,amount:num("amount")},op);
@@ -909,7 +1030,7 @@ async function renderFerias({root,db}){
    if(f.dataset.form==="initial")await store.addStock(selected,d.key,num("qty"),num("cost"),op);
    if(f.dataset.form==="adjust"){if(d.direction==="in"&&!d.cost)throw Error("Ingresá cuánto te costó cada unidad que estás sumando");await store.adjustStock(selected,d.key,num("qty")*(d.direction==="out"?-1:1),num("cost"),d.reason,op);}
    if(f.dataset.form==="produce")await store.produce(selected,d.product,num("qty"),op);
-   await draw();host.querySelector("[role=alert]").textContent="Operación guardada correctamente.";
+   await draw();notice(saveMessages[f.dataset.form]);
   }catch(e){fail(e);}finally{busy=false;if(f.isConnected&&f.dataset.form==="sale")updateQuote(f);else submit.disabled=false;}
  });
  await draw();
@@ -930,8 +1051,8 @@ if(localStorage.getItem(KEY)===null){
   const stickers=await demo.saveProduct("demo-1",null,{name:"Plancha de stickers",variant:"Bosque",price:2000,planned:0});
   await demo.addStock("demo-1",stickers,8,400,crypto.randomUUID());
 }
-document.querySelector("#reset").onclick=()=>{
-  if(confirm("¿Restablecer los datos ficticios?")){localStorage.removeItem(KEY);location.reload();}
+document.querySelector("#reset").onclick=async()=>{
+  if(await confirmFair(document.querySelector(".pixel-ferias"),"Restablecer demo","Se borrarán los cambios de prueba guardados en este navegador.","Restablecer")){localStorage.removeItem(KEY);location.reload();}
 };
 await renderFerias({root:document.querySelector("#root"),db:{}});
 </script></body></html>

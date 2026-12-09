@@ -15,3 +15,12 @@ test("la calculadora distingue ganancia por lote, margen y precio sugerido", asy
  assert.equal(profitability(300,0,1,0).margin,null);
  assert.throws(()=>profitability(300,500,4,100),/margen/);
 });
+
+test("el monto extra se cobra por separado de productos y descuentos",()=>{
+ const product={...a6Template,id:"a",available:5};
+ const quote=saleQuote([{productId:"a",qty:2}],[product],500,125.25);
+ assert.equal(quote.subtotal,8500);
+ assert.equal(quote.extra,125.25);
+ assert.equal(quote.total,8125.25);
+ assert.throws(()=>saleQuote([{productId:"a",qty:2}],[product],0,-1),/Monto extra/);
+});

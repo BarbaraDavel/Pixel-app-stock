@@ -141,7 +141,7 @@ export function fairStore(db){
       tx.set(batch,{kind:"resale",fairId:id,productName:product.name,variant:product.variant||"",productId:key,qty:p.qty,remaining:p.qty,unitCost:amount/p.qty,needs:[],createdAt:serverTimestamp()});
     });
   }
-  async function sell(id,lines,discount,payments,operationId){
+  async function sell(id,lines,discount,payments,operationId,extra=0){
     const sale=child(id,"sales",operationId);
     const lots=(await local(id,"batches")).concat(await read(inventory("batches")));
     const ids=[...new Set(lines.map(l=>l.productId))];
@@ -150,7 +150,7 @@ export function fairStore(db){
       await writable(tx,id);const prior=await tx.get(sale);if(prior.exists())return prior.data();
       const refs=ids.map(k=>child(id,"products",k));const snaps=await Promise.all(refs.map(r=>tx.get(r)));
       const products=snaps.map((s,i)=>{if(!s.exists())throw Error("Producto inexistente");return {...s.data(),id:ids[i]}});
-      const quote=saleQuote(lines,products,discount);
+      const quote=saleQuote(lines,products,discount,extra);
       const methods=new Set(["cash","transfer","debit","credit","other"]);
       for(const p of payments){if(!methods.has(p.method))throw Error("Medio de pago inválido");positive(p.amount,"Pago",true);}
       if(moneyRound(payments.reduce((a,p)=>a+p.amount,0))!==quote.total)throw Error("Los pagos deben coincidir con el total");
