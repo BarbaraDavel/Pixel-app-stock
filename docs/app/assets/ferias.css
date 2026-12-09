@@ -143,3 +143,146 @@
 .pixel-ferias .fair-balance strong {
   display: block;
 }
+
+.pixel-ferias {
+  --fair-ink: #3d2b25;
+  --fair-muted: #6b554a;
+  --fair-line: #e7d7ca;
+  --fair-paper: #fffcf8;
+  --fair-surface: #f8efe5;
+  --fair-accent: #744631;
+  color: var(--fair-ink);
+}
+.pixel-ferias .fair-heading {
+  padding: 1.1rem;
+  border-radius: 1rem;
+  background: var(--fair-surface);
+  border: 1px solid var(--fair-line);
+}
+.pixel-ferias .fair-hint,
+.pixel-ferias [data-sale-item] small,
+.pixel-ferias [data-cart-empty] {
+  color: var(--fair-muted);
+  font-size: .92rem;
+}
+.pixel-ferias input:not([type="hidden"], [type="checkbox"]),
+.pixel-ferias select {
+  box-sizing: border-box;
+  height: auto;
+  padding: .55rem .7rem;
+  border: 1px solid #ccb5a4;
+  border-radius: .6rem;
+  background: #fff;
+  color: var(--fair-ink);
+}
+.pixel-ferias :focus-visible {
+  outline: 2px solid var(--fair-accent);
+  outline-offset: 2px;
+}
+.pixel-ferias [data-form="sale"] {
+  display: grid;
+  gap: .8rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.pixel-ferias .fair-catalog,
+.pixel-ferias .fair-order,
+.pixel-ferias .fair-checkout,
+.pixel-ferias .fair-receipt {
+  min-width: 0;
+  padding: .9rem;
+  border: 1px solid var(--fair-line);
+  border-radius: .9rem;
+  background: var(--fair-paper);
+}
+.pixel-ferias .fair-order h4 {
+  margin: 0 0 .5rem;
+}
+.pixel-ferias .fair-sale-results {
+  max-height: 17rem;
+}
+.pixel-ferias [data-sale-item] {
+  border-top: 1px solid var(--fair-line);
+  padding: .45rem 0;
+}
+.pixel-ferias .fair-cart-row {
+  flex-wrap: wrap;
+  padding: .45rem 0;
+}
+.pixel-ferias .fair-cart-controls,
+.pixel-ferias .fair-receipt-actions,
+.pixel-ferias .fair-recipe-picker,
+.pixel-ferias .fair-recipe-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+.pixel-ferias .fair-cart-row input {
+  width: 3.65rem;
+}
+.pixel-ferias [data-line-total] {
+  font-weight: 700;
+}
+.pixel-ferias .fair-checkout {
+  margin: 0;
+  background: var(--fair-surface);
+}
+.pixel-ferias .fair-total {
+  background: #f0dfcd;
+}
+.pixel-ferias .fair-total strong {
+  font-size: 1.35rem;
+}
+.pixel-ferias .fair-recipe-picker,
+.pixel-ferias .fair-recipe-row {
+  align-items: end;
+}
+.pixel-ferias .fair-recipe-picker label,
+.pixel-ferias .fair-recipe-row label {
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.pixel-ferias .fair-receipt {
+  max-width: 37rem;
+  border-top: .35rem solid #597052;
+}
+.pixel-ferias .fair-receipt h3 {
+  color: #394e35;
+  margin-top: 0;
+}
+.pixel-ferias .fair-receipt-lines {
+  padding: 0;
+  list-style: none;
+}
+.pixel-ferias .fair-receipt-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .45rem 0;
+  border-bottom: 1px solid var(--fair-line);
+}
+.pixel-ferias .fair-receipt-lines strong {
+  white-space: nowrap;
+}
+.pixel-ferias [data-form="sale"] > button[type="submit"] {
+  margin: 0;
+  background: var(--fair-accent);
+  color: white;
+}
+.pixel-ferias [data-form="sale"] > button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+@media (min-width: 850px) {
+  .pixel-ferias [data-form="sale"] {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "catalog order" "catalog checkout" "catalog submit";
+    align-items: start;
+  }
+  .pixel-ferias .fair-catalog { grid-area: catalog; }
+  .pixel-ferias .fair-order { grid-area: order; }
+  .pixel-ferias .fair-checkout { grid-area: checkout; }
+  .pixel-ferias [data-form="sale"] > button[type="submit"] { grid-area: submit; }
+}
