@@ -2,193 +2,135 @@
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
-<title>Pixel · Ferias demo 2</title><style>body{font:16px system-ui;background:#faf5ef;color:#584438;margin:0}main,header{max-width:900px;margin:auto;padding:18px}header{background:#f0dfce}button,input,select{font:inherit;padding:10px;border:1px solid #cdbba9;border-radius:8px;background:white;color:inherit}button{cursor:pointer;margin:4px}.primary{background:#84634e;color:white}label{display:flex;flex-direction:column;gap:4px;margin:8px 0}form,details,.metric{background:white;padding:14px;margin:12px 0;border-radius:12px}nav{display:flex;flex-wrap:wrap}input[type=checkbox]{align-self:start} [role=alert]{color:#a12626} .grid-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.value{font-weight:bold}
-.pixel-ferias .fair-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .45rem;
-  margin-block: 1rem;
+<title>Pixel · Ferias demo 2</title><style>
+body{margin:0;background:#100d17;color:#fff8fc;font:16px system-ui,sans-serif}
+.demo-header,main{width:min(74rem,calc(100% - 2rem));margin:auto}
+.demo-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;padding-block:1rem}
+.demo-header h1{font-size:1rem;margin:0}.demo-header p{font-size:.83rem;color:#c8b8cf;margin:.25rem 0}
+.demo-header button{font:inherit;font-size:.85rem;color:#fff8fc;background:#22192d;border:1px solid #493855;border-radius:.6rem;padding:.5rem .8rem;cursor:pointer}
+main{padding-bottom:1.5rem}
+.pixel-ferias {
+  --fair-ink: #fff8fb;
+  --fair-muted: #cbbcd1;
+  --fair-line: #483752;
+  --fair-paper: #21182c;
+  --fair-surface: #2b2037;
+  --fair-accent: #ffb06a;
+  --fair-dark: #170f21;
+  container-type: inline-size;
+  color: var(--fair-ink);
+  background: #171120;
+  border: 1px solid var(--fair-line);
+  border-radius: 1.25rem;
 }
+.pixel-ferias * { box-sizing: border-box; }
+.pixel-ferias .section-body { padding: clamp(.8rem, 3vw, 1.5rem); }
+.pixel-ferias h3 { margin-block: 1.15rem .65rem; }
 .pixel-ferias form,
 .pixel-ferias details {
-  margin-block: .75rem;
+  margin-block: .65rem;
   padding: .85rem;
-  border: 1px solid var(--border, #dac7b7);
-  border-radius: .75rem;
+  background: var(--fair-paper);
+  border: 1px solid var(--fair-line);
+  border-radius: .85rem;
 }
+.pixel-ferias summary { cursor: pointer; font-weight: 700; }
 .pixel-ferias label {
   display: flex;
   flex-direction: column;
   gap: .3rem;
-  margin-block: .55rem;
-}
-.pixel-ferias label:has(input[type="checkbox"]) {
-  flex-direction: row;
-  align-items: center;
-}
-.pixel-ferias input:not([type="checkbox"]),
-.pixel-ferias select {
-  font: inherit;
-  min-height: 2.75rem;
-  min-width: 0;
-}
-.pixel-ferias [hidden] {
-  display: none !important;
-}
-.pixel-ferias .fair-sale-results {
-  max-height: 19rem;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.pixel-ferias [data-sale-item],
-.pixel-ferias .fair-cart-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-  padding-block: .3rem;
-}
-.pixel-ferias .fair-cart-row input {
-  width: 6rem;
-}
-.pixel-ferias [data-form="sale"] button {
-  min-height: 44px;
-}
-.pixel-ferias [data-quote],
-.pixel-ferias output {
-  display: block;
+  margin-block: .5rem;
+  font-size: .88rem;
   font-weight: 700;
 }
-.pixel-ferias [role="alert"]:empty {
-  display: none;
-}
-@media (max-width: 550px) {
-  .pixel-ferias form {
-    padding: .6rem;
-  }
-  .pixel-ferias [data-form="sale"] button[type="submit"] {
-    width: 100%;
-  }
-}
-.pixel-ferias .fair-heading {
-  display: flex;
-  align-items: start;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: .6rem;
-}
-.pixel-ferias .fair-heading h2,
-.pixel-ferias .fair-heading p {
-  margin-block: 0 .4rem;
-}
-.pixel-ferias .fair-picker {
-  display: grid;
-  gap: .6rem;
-}
-.pixel-ferias .fair-picker button {
-  display: grid;
-  text-align: left;
-  justify-items: start;
-  gap: .25rem;
-}
-.pixel-ferias .fair-tabs {
-  align-items: start;
-}
-.pixel-ferias .fair-tools {
-  flex: 1 0 100%;
-  box-sizing: border-box;
-  margin: 0;
-}
-.pixel-ferias .fair-tools nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .45rem;
-  padding-top: .6rem;
-}
-.pixel-ferias .fair-sale-results {
-  max-height: 12rem;
-}
-.pixel-ferias [data-sale-item] small {
-  display: block;
-}
-.pixel-ferias .fair-cart-row {
-  border-bottom: 1px solid var(--border, #dac7b7);
-}
-.pixel-ferias .fair-checkout {
-  margin-top: 1rem;
-}
-.pixel-ferias .fair-total {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .75rem;
-  background: var(--soft, #f3e8de);
-  color: #4a3225;
-  padding: .8rem;
-  border-radius: .65rem;
-}
-.pixel-ferias .fair-total output {
-  font-size: 1.45rem;
-}
-.pixel-ferias [data-quote]:empty {
-  display: none;
-}
-.pixel-ferias .fair-balance {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: .6rem;
-}
-.pixel-ferias .fair-balance p {
-  margin: 0;
-  padding: .8rem;
-  background: var(--soft, #f3e8de);
-  color: #4a3225;
-  border-radius: .65rem;
-}
-.pixel-ferias .fair-balance strong {
-  display: block;
-}
-
-.pixel-ferias {
-  --fair-ink: #3d2b25;
-  --fair-muted: #6b554a;
-  --fair-line: #e7d7ca;
-  --fair-paper: #fffcf8;
-  --fair-surface: #f8efe5;
-  --fair-accent: #744631;
-  color: var(--fair-ink);
-}
-.pixel-ferias .fair-heading {
-  padding: 1.1rem;
-  border-radius: 1rem;
-  background: var(--fair-surface);
-  border: 1px solid var(--fair-line);
-}
-.pixel-ferias .fair-hint,
-.pixel-ferias [data-sale-item] small,
-.pixel-ferias [data-cart-empty] {
-  color: var(--fair-muted);
-  font-size: .92rem;
-}
+.pixel-ferias label:has(input[type="checkbox"]) { flex-direction: row; align-items: center; }
 .pixel-ferias input:not([type="hidden"], [type="checkbox"]),
 .pixel-ferias select {
-  box-sizing: border-box;
-  height: auto;
-  padding: .55rem .7rem;
-  border: 1px solid #ccb5a4;
-  border-radius: .6rem;
-  background: #fff;
+  min-height: 2.75rem;
+  min-width: 0;
+  width: 100%;
+  padding: .5rem .65rem;
+  border: 1px solid var(--fair-line);
+  border-radius: .55rem;
+  font: inherit;
   color: var(--fair-ink);
+  background: var(--fair-dark);
+  color-scheme: dark;
 }
-.pixel-ferias :focus-visible {
-  outline: 2px solid var(--fair-accent);
-  outline-offset: 2px;
+.pixel-ferias input::placeholder { color: var(--fair-muted); }
+.pixel-ferias .btn {
+  margin: 0;
+  min-height: 44px;
+  padding: .5rem .8rem;
+  border: 1px solid var(--fair-line);
+  border-radius: .65rem;
+  background: var(--fair-surface);
+  color: var(--fair-ink);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
 }
+.pixel-ferias .btn.primary {
+  background: var(--fair-accent);
+  border-color: var(--fair-accent);
+  color: #261525;
+}
+.pixel-ferias .btn:disabled { opacity: .55; cursor: default; }
+.pixel-ferias :focus-visible { outline: 2px solid var(--fair-accent); outline-offset: 2px; }
+.pixel-ferias [hidden],
+.pixel-ferias [data-quote]:empty,
+.pixel-ferias [role="alert"]:empty { display: none !important; }
+.pixel-ferias [role="alert"] { color: #ffc490; }
+
+.pixel-ferias .fair-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem 1rem;
+  padding: .7rem 1rem;
+  background: linear-gradient(108deg, #34213d, #24192f 72%);
+  border: 1px solid var(--fair-line);
+  border-radius: 1rem;
+}
+.pixel-ferias .fair-identity {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  min-width: 0;
+}
+.pixel-ferias .fair-identity img { flex: none; width: 3.25rem; height: 3.25rem; object-fit: contain; }
+.pixel-ferias .fair-heading h2 { margin: 0; font-size: clamp(1.2rem, 3vw, 1.65rem); overflow-wrap: anywhere; }
+.pixel-ferias .fair-heading p { margin: .2rem 0 0; font-size: .82rem; color: var(--fair-muted); }
+.pixel-ferias .fair-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .7rem;
+}
+.pixel-ferias .fair-picker button { display: grid; gap: .25rem; padding: 1rem; text-align: left; }
+.pixel-ferias .fair-picker span { color: var(--fair-muted); font-size: .85rem; }
+.pixel-ferias .fair-tabs,
+.pixel-ferias .fair-tools nav,
+.pixel-ferias .fair-receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+}
+.pixel-ferias .fair-tabs { margin-block: .7rem; padding-bottom: .7rem; border-bottom: 1px solid var(--fair-line); }
+.pixel-ferias .fair-tools { margin: 0 0 0 auto; padding: .6rem .7rem; }
+.pixel-ferias .fair-tools[open] { flex-basis: 100%; }
+.pixel-ferias .fair-tools nav { padding-top: .6rem; }
+.pixel-ferias .fair-hint,
+.pixel-ferias [data-sale-item] small,
+.pixel-ferias [data-cart-empty] { color: var(--fair-muted); font-size: .86rem; }
+
 .pixel-ferias [data-form="sale"] {
   display: grid;
-  gap: .8rem;
-  border: 0;
+  gap: .65rem;
+  margin: 0;
   padding: 0;
+  border: 0;
   background: transparent;
 }
 .pixel-ferias .fair-catalog,
@@ -196,94 +138,77 @@
 .pixel-ferias .fair-checkout,
 .pixel-ferias .fair-receipt {
   min-width: 0;
-  padding: .9rem;
-  border: 1px solid var(--fair-line);
-  border-radius: .9rem;
+  padding: .8rem;
   background: var(--fair-paper);
+  border: 1px solid var(--fair-line);
+  border-radius: .85rem;
 }
-.pixel-ferias .fair-order h4 {
-  margin: 0 0 .5rem;
-}
-.pixel-ferias .fair-sale-results {
-  max-height: 17rem;
-}
-.pixel-ferias [data-sale-item] {
-  border-top: 1px solid var(--fair-line);
-  padding: .45rem 0;
-}
-.pixel-ferias .fair-cart-row {
-  flex-wrap: wrap;
-  padding: .45rem 0;
-}
-.pixel-ferias .fair-cart-controls,
-.pixel-ferias .fair-receipt-actions,
-.pixel-ferias .fair-recipe-picker,
-.pixel-ferias .fair-recipe-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .45rem;
-}
-.pixel-ferias .fair-cart-row input {
-  width: 3.65rem;
-}
-.pixel-ferias [data-line-total] {
-  font-weight: 700;
-}
-.pixel-ferias .fair-checkout {
-  margin: 0;
-  background: var(--fair-surface);
-}
-.pixel-ferias .fair-total {
-  background: #f0dfcd;
-}
-.pixel-ferias .fair-total strong {
-  font-size: 1.35rem;
-}
-.pixel-ferias .fair-recipe-picker,
-.pixel-ferias .fair-recipe-row {
-  align-items: end;
-}
-.pixel-ferias .fair-recipe-picker label,
-.pixel-ferias .fair-recipe-row label {
-  min-width: 0;
-  flex: 1 1 12rem;
-}
-.pixel-ferias .fair-receipt {
-  max-width: 37rem;
-  border-top: .35rem solid #597052;
-}
-.pixel-ferias .fair-receipt h3 {
-  color: #394e35;
-  margin-top: 0;
-}
-.pixel-ferias .fair-receipt-lines {
-  padding: 0;
-  list-style: none;
-}
+.pixel-ferias .fair-catalog > label { margin-top: 0; }
+.pixel-ferias .fair-order h4 { margin: 0 0 .35rem; }
+.pixel-ferias .fair-sale-results { max-height: 19rem; overflow: auto; overscroll-behavior: contain; }
+.pixel-ferias [data-sale-item],
+.pixel-ferias .fair-cart-row,
+.pixel-ferias .fair-total,
 .pixel-ferias .fair-receipt-lines li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: .45rem .65rem;
+}
+.pixel-ferias [data-sale-item] { border-top: 1px solid var(--fair-line); padding: .55rem 0; }
+.pixel-ferias [data-sale-item] small { display: block; margin-top: .18rem; }
+.pixel-ferias .fair-product-action { display: grid; justify-items: end; gap: .2rem; flex: none; }
+.pixel-ferias .fair-product-action strong,
+.pixel-ferias [data-line-total],
+.pixel-ferias .fair-total output { font-variant-numeric: tabular-nums; }
+.pixel-ferias .fair-product-action .btn { color: var(--fair-accent); }
+.pixel-ferias .fair-cart-row { flex-wrap: wrap; border-top: 1px solid var(--fair-line); padding: .4rem 0; }
+.pixel-ferias .fair-cart-controls,
+.pixel-ferias .fair-recipe-picker,
+.pixel-ferias .fair-recipe-row { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.pixel-ferias .fair-cart-row input { width: 3.7rem; }
+.pixel-ferias [data-line-total],
+.pixel-ferias [data-quote],
+.pixel-ferias output { font-weight: 750; }
+.pixel-ferias .fair-checkout { background: var(--fair-surface); }
+.pixel-ferias .fair-total { flex-wrap: wrap; background: var(--fair-dark); padding: .7rem; border-radius: .65rem; }
+.pixel-ferias .fair-total output,
+.pixel-ferias .fair-total strong { color: var(--fair-accent); font-size: 1.4rem; }
+.pixel-ferias .fair-checkout details { padding: .5rem 0 0; background: transparent; border: 0; margin-bottom: 0; }
+.pixel-ferias .fair-recipe-picker,
+.pixel-ferias .fair-recipe-row { align-items: end; }
+.pixel-ferias .fair-recipe-picker label,
+.pixel-ferias .fair-recipe-row label { min-width: 0; flex: 1 1 12rem; }
+
+.pixel-ferias .fair-receipt { max-width: 37rem; border-top: .25rem solid #8bd4a5; }
+.pixel-ferias .fair-receipt h3 { color: #a0e5b9; margin-top: 0; }
+.pixel-ferias .fair-receipt-lines,
+.pixel-ferias .fair-production { padding: 0; list-style: none; }
+.pixel-ferias .fair-receipt-lines li { padding: .45rem 0; border-bottom: 1px solid var(--fair-line); }
+.pixel-ferias .fair-receipt-lines strong { white-space: nowrap; }
+.pixel-ferias .fair-balance {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
   gap: .6rem;
-  padding: .45rem 0;
-  border-bottom: 1px solid var(--fair-line);
 }
-.pixel-ferias .fair-receipt-lines strong {
-  white-space: nowrap;
-}
-.pixel-ferias [data-form="sale"] > button[type="submit"] {
+.pixel-ferias .fair-balance p,
+.pixel-ferias .fair-production li {
   margin: 0;
-  background: var(--fair-accent);
-  color: white;
+  padding: .8rem;
+  background: var(--fair-paper);
+  border: 1px solid var(--fair-line);
+  border-radius: .65rem;
 }
-.pixel-ferias [data-form="sale"] > button:disabled {
-  opacity: .55;
-  cursor: default;
-}
-@media (min-width: 850px) {
+.pixel-ferias .fair-balance strong { display: block; margin-top: .25rem; color: var(--fair-accent); font-size: 1.3rem; }
+.pixel-ferias .fair-production,
+.pixel-ferias .fair-production li { display: grid; gap: .45rem; }
+.pixel-ferias .fair-production progress { max-width: 100%; accent-color: var(--fair-accent); }
+
+@container (min-width: 700px) {
   .pixel-ferias [data-form="sale"] {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     grid-template-areas: "catalog order" "catalog checkout" "catalog submit";
+    grid-template-rows: auto auto auto;
     align-items: start;
   }
   .pixel-ferias .fair-catalog { grid-area: catalog; }
@@ -291,28 +216,21 @@
   .pixel-ferias .fair-checkout { grid-area: checkout; }
   .pixel-ferias [data-form="sale"] > button[type="submit"] { grid-area: submit; }
 }
-.pixel-ferias .fair-production {
-  display: grid;
-  gap: .5rem;
-  padding: 0;
-  list-style: none;
-}
-.pixel-ferias .fair-production li {
-  display: grid;
-  gap: .3rem;
-  padding: .7rem .85rem;
-  background: var(--fair-paper);
-  border: 1px solid var(--fair-line);
-  border-radius: .65rem;
-}
-.pixel-ferias .fair-production progress {
-  max-width: 100%;
-  accent-color: var(--fair-accent);
+
+@container (max-width: 450px) {
+  .pixel-ferias .fair-heading { padding: .6rem .7rem; }
+  .pixel-ferias .fair-heading > .btn,
+  .pixel-ferias .fair-tabs > .btn,
+  .pixel-ferias .fair-tools > summary { font-size: .84rem; }
+  .pixel-ferias .fair-tabs { gap: .35rem; }
+  .pixel-ferias .fair-tabs > .btn { padding-inline: .55rem; }
+  .pixel-ferias .fair-tools { padding-inline: .55rem; }
+  .pixel-ferias .fair-sale-results { max-height: 13rem; }
 }
 </style></head>
-<body><header><h1>Pixel · Ferias demo 2</h1>
-<p>Datos ficticios guardados en este navegador. Funciona sin conexión.</p>
-<button id="reset">Restablecer datos de la demo</button></header><main id="root"></main>
+<body><header class="demo-header"><div><h1>Pixel · Ferias</h1>
+<p>Demo con datos ficticios</p></div>
+<button id="reset">Restablecer demo</button></header><main id="root"></main>
 <script type="module">
 // Local-only Firestore-shaped adapter for the demo. No network.
 const KEY="pixel-ferias-demo-v2";
@@ -748,7 +666,7 @@ async function renderFerias({root,db}){
    const products=allProducts.filter(p=>!p.archived);const summary=summarize({products:allProducts.map(p=>({...p,available:p.fairRemaining??p.available})),purchases,sales});
    const tools=[["Resumen","Datos de la feria"],["Productos","Catálogo"],["Stock","Stock"],["Compras","Compras y gastos"],["Costos y recetas","Costos y recetas"],["Producción","Producción"],["Planificación","Planificación"],["Solicitudes","Solicitudes"],["Cartelitos","Cartelitos"],["Comparar","Comparar ferias"],["Traslados","Traslados"]];
    const tabButton=(key,text=key)=>'<button type="button" class="btn '+(key===tab?"primary":"ghost")+'" data-tab="'+key+'" '+(key===tab?'aria-current="page"':'')+'>'+text+'</button>';
-   let body='<div class="fair-heading"><div><h2>'+esc(f.name)+'</h2><p>'+esc(dateLabel(f.start))+' · '+esc(statusLabel(f.status))+'</p></div>'+button("Cambiar de feria","back")+'</div>'+
+   let body='<div class="fair-heading"><div class="fair-identity"><img src="'+esc(fox)+'" alt="" width="64" height="64"><div><h2>'+esc(f.name)+'</h2><p>'+esc(dateLabel(f.start))+' · '+esc(statusLabel(f.status))+'</p></div></div>'+button("Cambiar de feria","back")+'</div>'+
     '<nav class="fair-tabs" aria-label="Feria">'+(f.status==="finished"?"":tabButton("Vender"))+tabButton("Balance")+
     '<details class="fair-tools" '+(tools.some(([key])=>key===tab)?"open":"")+'><summary>Más herramientas</summary><nav aria-label="Herramientas">'+tools.map(([key,text])=>tabButton(key,text)).join("")+'</nav></details></nav>';
    const options=products.map(p=>'<option value="'+esc(p.id)+'">'+esc(label(p))+'</option>').join("");
@@ -810,7 +728,7 @@ async function renderFerias({root,db}){
     saleProducts=products;
     body+='<h3>Registrar venta</h3>'+form("sale",
      '<div class="fair-catalog"><label>Buscar producto<input type="search" data-sale-search placeholder="Nombre o variante" autocomplete="off" enterkeyhint="search"></label>'+
-     '<div class="fair-sale-results">'+products.map(p=>'<div data-sale-item="'+esc(normalize(label(p)))+'"><span><strong>'+esc(label(p))+'</strong><small>'+money(p.price)+(p.available>0?' · '+p.available+' disponibles':' · Agotado')+(p.promoQty>=2?' · '+p.promoQty+' por '+money(p.promoPrice):'')+'</small></span>'+(p.available>0?'<button type="button" class="btn ghost" data-add="'+esc(p.id)+'" aria-label="'+esc("Agregar "+label(p))+'">Agregar</button>':'')+'</div>').join("")+
+     '<div class="fair-sale-results">'+products.map(p=>'<div data-sale-item="'+esc(normalize(label(p)))+'"><span><strong>'+esc(label(p))+'</strong><small>'+(p.available>0?p.available+' disponibles':'Agotado')+(p.promoQty>=2?' · '+p.promoQty+' por '+money(p.promoPrice):'')+'</small></span><div class="fair-product-action"><strong>'+money(p.price)+'</strong>'+(p.available>0?'<button type="button" class="btn ghost" data-add="'+esc(p.id)+'" aria-label="'+esc("Agregar "+label(p))+'">Agregar</button>':'')+'</div></div>').join("")+
      '<p data-sale-empty '+(products.length?"hidden":"")+'>'+(products.length?"No se encontraron productos.":"Todavía no hay productos cargados.")+'</p></div></div>'+
      '<div class="fair-order"><h4>Productos de esta venta</h4><div data-cart></div><p data-cart-empty>Agregá los productos que lleva el cliente.</p></div>'+
      '<div class="fair-checkout"><div class="fair-total"><span>Total a cobrar</span><output data-total aria-live="polite">—</output></div>'+

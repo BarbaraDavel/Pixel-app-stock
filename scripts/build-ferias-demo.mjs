@@ -1,26 +1,30 @@
 import {readFile, writeFile} from "node:fs/promises";
 
 const read = path => readFile(new URL("../"+path, import.meta.url), "utf8");
-const [adapter, domain, store, view, css, original, fox] = await Promise.all([
+const [adapter, domain, store, view, css, fox] = await Promise.all([
   read("tests/ferias-demo-adapter.mjs"),
   read("docs/app/js/ferias/domain.mjs"),
   read("docs/app/js/ferias/store.js"),
   read("docs/app/js/ferias/view.js"),
   read("docs/app/assets/ferias.css"),
-  read("ferias-demo.html"),
   readFile(new URL("../docs/app/assets/pixel-zorrito.png", import.meta.url))
 ]);
 const inline = source => source.replace(/^import .+\n/gm, "").replace(/^export /gm, "");
-const style = original.match(/<style>(.*?)<\/style>/s)[1];
 const markup = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
-<title>Pixel · Ferias demo 2</title><style>${style}
+<title>Pixel · Ferias demo 2</title><style>
+body{margin:0;background:#100d17;color:#fff8fc;font:16px system-ui,sans-serif}
+.demo-header,main{width:min(74rem,calc(100% - 2rem));margin:auto}
+.demo-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;padding-block:1rem}
+.demo-header h1{font-size:1rem;margin:0}.demo-header p{font-size:.83rem;color:#c8b8cf;margin:.25rem 0}
+.demo-header button{font:inherit;font-size:.85rem;color:#fff8fc;background:#22192d;border:1px solid #493855;border-radius:.6rem;padding:.5rem .8rem;cursor:pointer}
+main{padding-bottom:1.5rem}
 ${css}</style></head>
-<body><header><h1>Pixel · Ferias demo 2</h1>
-<p>Datos ficticios guardados en este navegador. Funciona sin conexión.</p>
-<button id="reset">Restablecer datos de la demo</button></header><main id="root"></main>
+<body><header class="demo-header"><div><h1>Pixel · Ferias</h1>
+<p>Demo con datos ficticios</p></div>
+<button id="reset">Restablecer demo</button></header><main id="root"></main>
 <script type="module">
 ${inline(adapter)}
 ${inline(domain)}

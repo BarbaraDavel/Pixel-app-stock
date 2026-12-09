@@ -42,7 +42,7 @@ export async function renderFerias({root,db}){
    const products=allProducts.filter(p=>!p.archived);const summary=summarize({products:allProducts.map(p=>({...p,available:p.fairRemaining??p.available})),purchases,sales});
    const tools=[["Resumen","Datos de la feria"],["Productos","Catálogo"],["Stock","Stock"],["Compras","Compras y gastos"],["Costos y recetas","Costos y recetas"],["Producción","Producción"],["Planificación","Planificación"],["Solicitudes","Solicitudes"],["Cartelitos","Cartelitos"],["Comparar","Comparar ferias"],["Traslados","Traslados"]];
    const tabButton=(key,text=key)=>'<button type="button" class="btn '+(key===tab?"primary":"ghost")+'" data-tab="'+key+'" '+(key===tab?'aria-current="page"':'')+'>'+text+'</button>';
-   let body='<div class="fair-heading"><div><h2>'+esc(f.name)+'</h2><p>'+esc(dateLabel(f.start))+' · '+esc(statusLabel(f.status))+'</p></div>'+button("Cambiar de feria","back")+'</div>'+
+   let body='<div class="fair-heading"><div class="fair-identity"><img src="'+esc(fox)+'" alt="" width="64" height="64"><div><h2>'+esc(f.name)+'</h2><p>'+esc(dateLabel(f.start))+' · '+esc(statusLabel(f.status))+'</p></div></div>'+button("Cambiar de feria","back")+'</div>'+
     '<nav class="fair-tabs" aria-label="Feria">'+(f.status==="finished"?"":tabButton("Vender"))+tabButton("Balance")+
     '<details class="fair-tools" '+(tools.some(([key])=>key===tab)?"open":"")+'><summary>Más herramientas</summary><nav aria-label="Herramientas">'+tools.map(([key,text])=>tabButton(key,text)).join("")+'</nav></details></nav>';
    const options=products.map(p=>'<option value="'+esc(p.id)+'">'+esc(label(p))+'</option>').join("");
@@ -104,7 +104,7 @@ export async function renderFerias({root,db}){
     saleProducts=products;
     body+='<h3>Registrar venta</h3>'+form("sale",
      '<div class="fair-catalog"><label>Buscar producto<input type="search" data-sale-search placeholder="Nombre o variante" autocomplete="off" enterkeyhint="search"></label>'+
-     '<div class="fair-sale-results">'+products.map(p=>'<div data-sale-item="'+esc(normalize(label(p)))+'"><span><strong>'+esc(label(p))+'</strong><small>'+money(p.price)+(p.available>0?' · '+p.available+' disponibles':' · Agotado')+(p.promoQty>=2?' · '+p.promoQty+' por '+money(p.promoPrice):'')+'</small></span>'+(p.available>0?'<button type="button" class="btn ghost" data-add="'+esc(p.id)+'" aria-label="'+esc("Agregar "+label(p))+'">Agregar</button>':'')+'</div>').join("")+
+     '<div class="fair-sale-results">'+products.map(p=>'<div data-sale-item="'+esc(normalize(label(p)))+'"><span><strong>'+esc(label(p))+'</strong><small>'+(p.available>0?p.available+' disponibles':'Agotado')+(p.promoQty>=2?' · '+p.promoQty+' por '+money(p.promoPrice):'')+'</small></span><div class="fair-product-action"><strong>'+money(p.price)+'</strong>'+(p.available>0?'<button type="button" class="btn ghost" data-add="'+esc(p.id)+'" aria-label="'+esc("Agregar "+label(p))+'">Agregar</button>':'')+'</div></div>').join("")+
      '<p data-sale-empty '+(products.length?"hidden":"")+'>'+(products.length?"No se encontraron productos.":"Todavía no hay productos cargados.")+'</p></div></div>'+
      '<div class="fair-order"><h4>Productos de esta venta</h4><div data-cart></div><p data-cart-empty>Agregá los productos que lleva el cliente.</p></div>'+
      '<div class="fair-checkout"><div class="fair-total"><span>Total a cobrar</span><output data-total aria-live="polite">—</output></div>'+
