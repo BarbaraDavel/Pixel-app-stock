@@ -64,7 +64,17 @@ export async function renderFerias({root,db}){
      return '<details><summary>'+esc(label(p))+' · '+money(p.price)+(p.archived?' · Archivado':'')+(p.id.startsWith("global-")?'':' · Histórico de esta feria')+'</summary><p>'+(cost===null?'Costo pendiente':(p.provisional?'Costo provisional ':'Costo unitario ')+money(cost))+'</p>'+form("product",hidden("key",p.id)+productFields(p)+(p.provisional?'<label><input type="checkbox" name="confirmRecipe" value="yes"> Confirmo receta y costos reales</label>':'')+hidden("provisional",p.provisional?"yes":"no"))+(p.archived?productAction(p,"restore","Reactivar"):productAction(p,"archive","Archivar"))+(p.id.startsWith("global-")?productAction(p,"delete","Eliminar del catálogo"):"")+'</details>';
    }).join("")+button("Agregar plantilla A6","a6")+'<h3>Nuevo producto</h3>'+form("product",productFields({}));
    if(tab==="Compras"){const resale=products.filter(p=>!p.provisional&&!p.recipe?.length);if(resale.length)body+=form("resale",'<label>Producto de reventa<select name="product">'+resale.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' '+esc(p.variant)+'</option>').join("")+'</select></label>'+field("qty","Unidades","number")+field("amount","Importe total","number")+field("date","Fecha","date",today())+field("supplier","Proveedor","text","",false)+field("method","Medio de pago","text","",false));}
-   if(tab==="Producción")body+=products.map(p=>'<p>'+esc(p.name)+' · '+p.produced+'/'+p.planned+' <progress max="'+Math.max(1,p.planned)+'" value="'+p.produced+'"></progress></p>').join("")+(products.length?form("produce",'<label>Producto<select name="product">'+options+'</select></label>'+field("qty","Cantidad","number","1")):"<p>Agregá un producto primero.</p>");
+   if(tab==="Producción"){
+    body+='<h3>Producción de esta feria</h3><p class="fair-hint">Acá ves lo que registraste como fabricación para esta feria. El stock disponible también puede incluir unidades que ya tenías o compraste.</p>'+
+     '<ul class="fair-production">'+products.map(p=>{
+      const produced=p.produced??0,planned=p.planned??0;
+      return '<li><strong>'+esc(label(p))+'</strong><span>'+(produced?produced+' fabricadas en esta feria':'Sin producción registrada')+
+       ' · '+(planned?'Objetivo: '+planned:'Sin objetivo de fabricación')+
+       ' · Stock disponible: '+p.available+'</span>'+
+       (planned?'<progress aria-label="'+esc("Avance de producción de "+label(p))+'" max="'+planned+'" value="'+Math.min(produced,planned)+'"></progress>':'')+'</li>';
+     }).join("")+'</ul>'+
+     (products.length?form("produce",'<label>Producto<select name="product">'+options+'</select></label>'+field("qty","Cantidad fabricada","number","1")):"<p>Agregá un producto primero.</p>");
+   }
    if(tab==="Stock"){
     body+='<h3>Stock de productos terminados</h3><p class="fair-hint">Las unidades del catálogo permanente quedan disponibles para las siguientes ferias.</p>'+products.map(p=>{
       const costField=field("cost","Cuánto te costó cada unidad ($)","number","")+
@@ -79,7 +89,7 @@ export async function renderFerias({root,db}){
     body+='<h3>Ajustes registrados</h3>'+adjustments.map(m=>'<p>'+esc(timestampLabel(m.createdAt))+' · '+esc(m.productName)+' · '+(m.qty<0?'Se restaron ':'Se sumaron ')+Math.abs(m.qty)+' unidades · '+esc(m.reason)+' · '+money(m.cost)+'</p>').join("");
    }
    if(tab==="Compras")body+=purchases.map(p=>'<p>'+esc(dateLabel(p.date))+' · '+esc(p.concept)+' · '+money(p.amount)+'</p>').join("")+form("expense",field("concept","Concepto")+field("category","Categoría")+field("amount","Importe","number")+field("date","Fecha","date",today())+field("supplier","Proveedor","text","",false)+field("method","Medio de pago","text","",false)+field("notes","Observaciones","text","",false));
-   if(tab==="Producción")body+="<h3>Historial de lotes</h3>"+batches.map(b=>'<p>'+esc(b.productName||allProducts.find(p=>p.id===b.productId)?.name||b.productId)+' · '+b.qty+' unidades · '+money(b.unitCost)+'/unidad '+(b.voided?"Anulado":b.kind==="resale"?"Compra de reventa":b.kind==="adjustment"?"Ajuste de stock":b.kind==="transfer"?"Traslado":'<button type="button" class="btn ghost" data-reverse="'+esc(b.id)+'">Revertir lote</button>')+"</p>").join("");
+   if(tab==="Producción")body+="<h3>Historial de lotes</h3>"+batches.map(b=>'<p>'+esc(b.productName||allProducts.find(p=>p.id===b.productId)?.name||b.productId)+' · '+b.qty+' unidades · '+money(b.unitCost)+'/unidad '+(b.voided?"Anulado":b.kind==="resale"?"Compra de reventa":b.kind==="adjustment"?"Ajuste de stock":b.kind==="transfer"?"Traslado":'<button type="button" class="btn ghost" data-reverse="'+esc(b.id)+'">'+(b.kind==="initial"?"Revertir carga inicial":"Revertir lote")+'</button>')+"</p>").join("");
    if(tab==="Planificación"){const forecast=materialForecast(products,supplies);body+="<h3>Materiales para completar objetivos</h3>"+forecast.materials.map(m=>'<p><strong>'+esc(m.name)+'</strong> · Necesario: '+m.required+' '+esc(m.unit)+' · Costo estimado: '+money(m.estimatedCost)+'</p>').join("")+'<p>Costo estimado de materiales: '+money(forecast.materials.reduce((a,m)=>a+m.estimatedCost,0))+'</p>'+forecast.pending.map(p=>'<p>'+esc(p.name)+' · '+p.qty+' pendientes de receta confirmada o compra</p>').join("");}
    if(tab==="Vender"&&receipt?.fairId===f.id){
     const {sale,received,change}=receipt;

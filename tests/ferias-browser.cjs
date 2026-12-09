@@ -78,6 +78,10 @@ test("demo móvil sin red: venta con promoción, vuelto, caja, sobrantes y carte
     await stickers.locator(":scope > summary").click();
     await stickers.getByText(/Receta por unidad · 1 material/).click();
     assert.equal(await stickers.getByLabel("Papel obra A4 (hoja)",{exact:true}).inputValue(),"3");
+    await page.getByRole("button",{name:"Producción",exact:true}).click();
+    const production=page.locator(".fair-production li").filter({hasText:"Cuadernito A6"});
+    await production.getByText("Sin producción registrada · Sin objetivo de fabricación · Stock disponible: 10").waitFor();
+    assert.equal(await production.getByRole("progressbar").count(),0);
     await page.getByRole("button",{name:"Stock",exact:true}).click();
     await page.getByText(/Cuadernito A6.*10 disponibles/).click();
     await page.locator("summary:visible").filter({hasText:"Corregir la cantidad disponible"}).click();

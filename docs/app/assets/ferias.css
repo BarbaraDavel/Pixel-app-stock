@@ -286,3 +286,21 @@
   .pixel-ferias .fair-checkout { grid-area: checkout; }
   .pixel-ferias [data-form="sale"] > button[type="submit"] { grid-area: submit; }
 }
+.pixel-ferias .fair-production {
+  display: grid;
+  gap: .5rem;
+  padding: 0;
+  list-style: none;
+}
+.pixel-ferias .fair-production li {
+  display: grid;
+  gap: .3rem;
+  padding: .7rem .85rem;
+  background: var(--fair-paper);
+  border: 1px solid var(--fair-line);
+  border-radius: .65rem;
+}
+.pixel-ferias .fair-production progress {
+  max-width: 100%;
+  accent-color: var(--fair-accent);
+}
