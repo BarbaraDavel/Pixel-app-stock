@@ -2,7 +2,7 @@ import { pixelConfirm } from "./pixel-dialog.js";
 import { renderMailClub } from "./mailclub.js";
 import { db } from "../../js/firebase.js";
 import {
-  collection, getDocs, addDoc, updateDoc, setDoc, deleteDoc, doc, serverTimestamp
+  collection, getDocs, addDoc, updateDoc, setDoc, deleteDoc, doc, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
 
 const $ = (s, root=document) => root.querySelector(s);
@@ -502,6 +502,9 @@ function openProductForm(p=null){
   const existingRecipe=p ? state.recetas[p.id] : null;
   let recipeItems=(existingRecipe?.items||[]).map(x=>({...x}));
   let extraCosts=(existingRecipe?.gastos||[]).map(x=>({...x}));
+  // Compare the form drafts, not the live Firestore-backed recipe.
+  const originalItems=JSON.stringify(recipeItems);
+  const originalExtras=JSON.stringify(extraCosts);
   const supplyOptions=(selected="")=>`<option value="">Elegir insumo...</option>${state.insumos.map(i=>`<option value="${i.id}" ${i.id===selected?"selected":""}>${esc(i.nombre)}</option>`).join("")}`;
   setDrawer(p?"Editar producto":"Nuevo","Producto",`
     <div class="form-section product-basic">
@@ -525,8 +528,11 @@ function openProductForm(p=null){
       <div><span>Margen</span><strong id="sumMargin">0%</strong></div>
     </div>
     <details class="manual-cost"><summary>Usar costo manual</summary><div class="inside"><div class="field"><label>Costo manual (reemplaza la receta si no cargás materiales)</label><input id="pCost" type="number" min="0" step="0.01" value="${Number(p?.costo||0)||""}" placeholder="0"></div></div></details>
-    <div id="productFormError" class="form-error"></div>`,
-    `<button class="btn ghost" id="productCancel">Cancelar</button><button class="btn primary" id="productSave">Guardar producto</button>`);
+    `,
+    `<div style="width:100%">
+      <div id="productFormError" class="form-error" role="alert" style="margin:0 0 8px" hidden></div>
+      <div style="display:flex;justify-content:flex-end;gap:10px"><button class="btn ghost" id="productCancel">Cancelar</button><button class="btn primary" id="productSave">Guardar producto</button></div>
+    </div>`);
 
   const calc=()=>{
     const materialCost=recipeItems.reduce((sum,item)=>{const ins=state.insumos.find(x=>x.id===item.insumoId);return sum+Number(item.cantidad||0)*getSupplyUnitCost(ins)},0);
@@ -549,23 +555,61 @@ function openProductForm(p=null){
   $("#addExtraCost").onclick=()=>{extraCosts.push({nombre:"",importe:0});renderExtras();calc()};
   $("#pPrice").oninput=calc; $("#pCost").oninput=calc; $("#productCancel").onclick=closeDrawer;
   renderRecipe();renderExtras();calc();
-  $("#productSave").onclick=async()=>{
-    const nombre=$("#pName").value.trim(),precio=Number($("#pPrice").value||0),costo=Number($("#pCost").value||0);
-    if(!nombre)return $("#productFormError").textContent="Ingresá un nombre.";
-    if(precio<0)return $("#productFormError").textContent="Revisá el precio.";
-    if(recipeItems.some(x=>!x.insumoId || Number(x.cantidad||0)<=0))return $("#productFormError").textContent="Revisá los materiales: elegí un insumo y una cantidad mayor a 0.";
-    const data={nombre,precio,costo,updatedAt:serverTimestamp()};
+  const saveButton=$("#productSave"), cancelButton=$("#productCancel"), errorBox=$("#productFormError");
+  const originalBasic={nombre:$("#pName").value.trim(),precio:Number($("#pPrice").value||0),costo:Number($("#pCost").value||0)};
+  const showError=message=>{errorBox.textContent=message;errorBox.hidden=!message;};
+  saveButton.onclick=async()=>{
+    if(saveButton.disabled)return;
+    showError("");
+    const priceInput=$("#pPrice"), costInput=$("#pCost");
+    const nombre=$("#pName").value.trim(),precio=Number(priceInput.value||0),costo=Number(costInput.value||0);
+    const itemsChanged=!p||JSON.stringify(recipeItems)!==originalItems;
+    const extrasChanged=!p||JSON.stringify(extraCosts)!==originalExtras;
+    const recipeChanged=itemsChanged||extrasChanged;
+    if(!nombre)return showError("Ingresá un nombre.");
+    if(priceInput.validity.badInput||!Number.isFinite(precio)||precio<0)return showError("Revisá el precio.");
+    if(costInput.validity.badInput||!Number.isFinite(costo)||costo<0)return showError("Revisá el costo manual.");
+    if(itemsChanged&&recipeItems.some(x=>!x.insumoId||!state.insumos.some(i=>i.id===x.insumoId)||!Number.isFinite(Number(x.cantidad))||Number(x.cantidad)<=0))return showError("Revisá los materiales: elegí un insumo y una cantidad mayor a 0.");
+    if(extrasChanged&&extraCosts.some(g=>!Number.isFinite(Number(g.importe))||Number(g.importe)<0))return showError("Revisá los importes de otros gastos.");
+
+    const basic={nombre,precio,costo};
+    const changes=p?Object.fromEntries(Object.entries(basic).filter(([key,value])=>value!==originalBasic[key])):basic;
+    if(p&&!recipeChanged&&!Object.keys(changes).length){closeDrawer();return;}
+    saveButton.disabled=true;cancelButton.disabled=true;saveButton.textContent="Guardando…";
     try{
-      let product=p;
-      if(p){await updateDoc(doc(db,"productos",p.id),data);Object.assign(p,data);toast("Producto actualizado")}
-      else{const ref=await addDoc(collection(db,"productos"),{...data,createdAt:serverTimestamp()});product={id:ref.id,...data};state.productos.push(product);toast("Producto creado")}
-      const oldRecipe=state.recetas[product.id]||{};
-      const recipeData={...oldRecipe,productoId:product.id,items:recipeItems,gastos:extraCosts,updatedAt:serverTimestamp()};
-      await setDoc(doc(db,"recetas",product.id),recipeData);
-      state.recetas[product.id]={id:product.id,...recipeData};
+      const data={...changes,updatedAt:serverTimestamp()};
+      const productRef=p?doc(db,"productos",p.id):doc(collection(db,"productos"));
+      let recipeData;
+      if(recipeChanged){
+        // Only modify the recipe fields that the user actually edited.
+        recipeData={productoId:productRef.id,updatedAt:serverTimestamp()};
+        if(itemsChanged)recipeData.items=recipeItems.map(item=>({...item}));
+        if(extrasChanged)recipeData.gastos=extraCosts.map(g=>({...g}));
+        const batch=writeBatch(db);
+        if(p)batch.update(productRef,data);
+        else batch.set(productRef,{...data,createdAt:serverTimestamp()});
+        batch.set(doc(db,"recetas",productRef.id),recipeData,{merge:true});
+        await batch.commit();
+      }else{
+        // Catalog-only edits never write a recipe or any historical order.
+        await updateDoc(productRef,data);
+      }
+      if(p)Object.assign(p,data);
+      else state.productos.push({id:productRef.id,...data});
+      if(recipeData)state.recetas[productRef.id]={...state.recetas[productRef.id],...recipeData,id:productRef.id};
       state.productos.sort((a,b)=>String(a.nombre||"").localeCompare(String(b.nombre||""),"es",{sensitivity:"base"}));
-      productosList.innerHTML=state.productos.map(x=>`<option value="${esc(x.nombre)}"></option>`).join("");closeDrawer();renderProducts();
-    }catch(err){console.error(err);$("#productFormError").textContent="No se pudo guardar."}
+      productosList.innerHTML=state.productos.map(x=>`<option value="${esc(x.nombre||x.producto||x.titulo||"")}"></option>`).join("");
+      if($("#productSave")===saveButton)closeDrawer();
+      if(state.view==="productos")renderProducts();
+      toast(p?"Producto actualizado":"Producto creado");
+    }catch(err){
+      console.error(err);
+      const message="No se pudo guardar el producto. Intentá nuevamente.";
+      showError(message);
+      toast(message,"error");
+    }finally{
+      saveButton.disabled=false;cancelButton.disabled=false;saveButton.textContent="Guardar producto";
+    }
   };
 }
 
